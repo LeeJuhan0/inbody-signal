@@ -33,6 +33,7 @@ def _use_test_database() -> Iterator[None]:
     os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", _DEFAULT_TEST_DATABASE_URL)
     os.environ["JWT_PRIVATE_KEY"], os.environ["JWT_PUBLIC_KEY"] = _generate_key_pair()
     os.environ["JWT_KEY_ID"] = "test"
+    os.environ["ALLOWED_ORIGINS"] = "https://signal.test, https://admin.signal.test"
     get_settings.cache_clear()
     postgres.reset()
     with postgres.transaction() as session:
