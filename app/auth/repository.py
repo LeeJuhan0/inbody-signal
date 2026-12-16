@@ -1,0 +1,29 @@
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth.enums import IdentityProvider
+from app.auth.models import RefreshToken, User, UserIdentity
+
+
+def find_password_identity(session: Session, login_id: str) -> UserIdentity | None:
+    """아이디로 비밀번호 로그인 수단 조회"""
+    statement = select(UserIdentity).where(
+        UserIdentity.provider == IdentityProvider.PASSWORD,
+        UserIdentity.subject == login_id,
+    )
+    return session.scalars(statement).one_or_none()
+
+
+def get_user(session: Session, user_id: UUID) -> User:
+    """로그인 수단이 가리키는 사용자 조회"""
+    return session.get_one(User, user_id)
+
+
+def save_refresh_token(session: Session, user_id: UUID, token_hash: str, expires_at: datetime) -> RefreshToken:
+    """Refresh 토큰 해시와 만료 시각 저장"""
+    refresh_token = RefreshToken(user_id=user_id, token_hash=token_hash, expires_at=expires_at)
+    session.add(refresh_token)
+    return refresh_token
