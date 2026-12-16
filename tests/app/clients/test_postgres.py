@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import text
 
 from app.clients import postgres
+from app.core.exceptions import DomainError
 
 
 @pytest.fixture
@@ -41,3 +42,28 @@ def test_블록에서_예외가_나면_롤백하고_예외를_그대로_올린�
     count = _count()
 
     assert count == 0
+
+
+class _KeptError(DomainError):
+    """쓰기를 남기는 예외 견본"""
+
+    keeps_changes = True
+
+    def __init__(self):
+        super().__init__(status_code=401, code="KEPT", message="남긴다")
+
+
+def test_도메인_예외가_나면_롤백하고_예외를_그대로_올린다(_checks_table: None):
+    with pytest.raises(DomainError), postgres.transaction() as session:
+        session.execute(text("INSERT INTO transaction_checks VALUES (1)"))
+        raise DomainError(status_code=409, code="CONFLICT", message="충돌")
+
+    assert _count() == 0
+
+
+def test_쓰기를_남기는_예외가_나면_커밋하고_예외를_그대로_올린다(_checks_table: None):
+    with pytest.raises(_KeptError), postgres.transaction() as session:
+        session.execute(text("INSERT INTO transaction_checks VALUES (1)"))
+        raise _KeptError()
+
+    assert _count() == 1

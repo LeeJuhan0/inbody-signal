@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.auth import service
+from app.clients import postgres
 from app.auth.exceptions import AccountInputError, LoginIdNotFoundError
 from app.main import create_app
 from scripts import reset_password
@@ -28,7 +29,8 @@ def _login(client: TestClient, password: str):
 @pytest.fixture
 def client() -> TestClient:
     """hong 계정이 있는 앱의 테스트 클라이언트"""
-    service.create_account("hong", "홍길동", _OLD_PASSWORD, False)
+    with postgres.transaction() as session:
+        service.create_account(session, "hong", "홍길동", _OLD_PASSWORD, False)
     return TestClient(create_app())
 
 
