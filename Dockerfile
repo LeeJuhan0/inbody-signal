@@ -14,6 +14,7 @@ RUN poetry install --only main --no-interaction --no-ansi
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+COPY scripts ./scripts
 
 RUN useradd --system --no-create-home app
 USER app
