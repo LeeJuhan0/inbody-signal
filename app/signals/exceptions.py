@@ -30,3 +30,14 @@ class SignalNotRestorableError(DomainError):
             code="SIGNAL_NOT_RESTORABLE",
             message="무관으로 내려간 기사만 되돌릴 수 있습니다.",
         )
+
+
+class OrganizationNotIdentifiedError(DomainError):
+    """기관을 찾지 못한 기사에 부서를 적음, 409"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            code="ORGANIZATION_NOT_IDENTIFIED",
+            message="기관을 확인하지 못한 기사에는 부서를 적을 수 없습니다.",
+        )

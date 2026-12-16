@@ -119,3 +119,17 @@ class RestoreOut(CamelModel):
     tier: Tier
     tier_reason: str
     lowered_reason: Annotated[LoweredReason, CamelValue] | None
+
+
+class DepartmentRequest(CamelModel):
+    """담당자가 확인한 부서 이름과 대표 번호"""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+    phone: Annotated[str, StringConstraints(pattern=r"^[0-9-]{1,20}$")] | None = None
+
+
+class DepartmentUpdateOut(CamelModel):
+    """고쳐 적은 뒤 카드에 보일 부서"""
+
+    signal_id: UUID
+    department: DepartmentOut

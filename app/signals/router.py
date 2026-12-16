@@ -6,7 +6,14 @@ from app import deps
 from app.core.schemas import ApiResponse, ListData
 from app.signals import service
 from app.signals.enums import Tier
-from app.signals.schemas import CommentOut, CommentRequest, FeedData, RestoreOut
+from app.signals.schemas import (
+    CommentOut,
+    CommentRequest,
+    DepartmentRequest,
+    DepartmentUpdateOut,
+    FeedData,
+    RestoreOut,
+)
 
 router = APIRouter(prefix="/api", tags=["signals"])
 
@@ -70,3 +77,15 @@ def restore_signal(
 ) -> ApiResponse[RestoreOut]:
     """무관으로 내려간 기사 되돌리기"""
     return ApiResponse(trace_id=trace_id, data=service.restore_signal(session, user_id, signal_id))
+
+
+@router.put("/signals/{signal_id}/department", response_model=ApiResponse[DepartmentUpdateOut])
+def update_department(
+    signal_id: UUID,
+    request_body: DepartmentRequest,
+    session: deps.DbSession,
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[DepartmentUpdateOut]:
+    """담당자가 확인한 부서 고쳐 적기"""
+    return ApiResponse(trace_id=trace_id, data=service.update_department(session, user_id, signal_id, request_body))
