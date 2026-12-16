@@ -390,8 +390,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
       "source": "unknown",
       "evidence": null,
       "phone": null,
-      "sourceUrl": null,
-      "referenceDeptTypes": ["산림과"]
+      "sourceUrl": null
     },
     "priceRange": { "minKrw": 47000000, "maxKrw": 94955000, "caseCount": 3 },
     "owner": null,
@@ -658,7 +657,8 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 **비즈니스 규칙**
 
 1. 저장하면 이 카드의 `department.source`가 `userInput`이 된다.
-2. 고친 값은 기관 단위로 저장되어 같은 기관의 다음 기사에 다시 쓰인다.
+2. 고친 값은 기관과 시설 유형 단위로 저장되어, 같은 기관의 같은 시설 유형 기사에 다시 쓰인다 `초안`. 시설 유형이 다른 기사에는 쓰지 않는다(치유의 숲 담당 부서와 보건소 담당 부서는 다르다). 같은 기관·시설 유형에 다시 적으면 덮어쓴다.
+4. 기관을 찾지 못한 기사(분석이 기관을 묶지 못함)에는 적을 수 없다 `초안`. 저장할 기관이 없다.
 3. 누가 언제 고쳤는지 기록한다.
 
 **응답** 200
@@ -673,8 +673,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
       "source": "userInput",
       "evidence": null,
       "phone": "063-000-0000",
-      "sourceUrl": null,
-      "referenceDeptTypes": ["산림과"]
+      "sourceUrl": null
     }
   }
 }
@@ -691,6 +690,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 |---|---|---|
 | 400 | `INVALID_REQUEST` | `name` 없음, 길이·형식 오류 |
 | 404 | `SIGNAL_NOT_FOUND` | 없는 기사 |
+| 409 | `ORGANIZATION_NOT_IDENTIFIED` | 기관을 찾지 못한 기사 `초안` |
 
 ### 4.11 담당 지정(내가 맡기) — `POST /signals/{signalId}/claim`
 
@@ -2064,6 +2064,7 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | `SIGNAL_ALREADY_CLAIMED` | 409 | 이미 담당자가 있는 기사 |
 | `SIGNAL_DUPLICATE` | 409 | 이미 등록된 기사 주소. `details.signalId` |
 | `SIGNAL_NOT_RESTORABLE` | 409 | 무관으로 내려간 기사가 아님 |
+| `ORGANIZATION_NOT_IDENTIFIED` | 409 | 기관을 찾지 못한 기사에 부서를 적음(4.10) `초안` |
 | `ARTICLE_FETCH_FAILED` | 422 | 기사 본문 수집 실패 |
 | `RATE_LIMITED` | 429 | 분당 상한 초과. `Retry-After` 헤더 |
 | `INTERNAL_ERROR` | 500 | 서버 오류 |
