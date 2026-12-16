@@ -92,3 +92,10 @@ def list_identities(session: Session, user_id: UUID) -> list[UserIdentity]:
     """사용자에 연결된 로그인 수단 목록"""
     statement = select(UserIdentity).where(UserIdentity.user_id == user_id).order_by(UserIdentity.id)
     return list(session.scalars(statement))
+
+
+def change_password_hash(session: Session, identity: UserIdentity, password_hash: str) -> None:
+    """로그인 수단의 비밀번호 해시 교체"""
+    identity.password_hash = password_hash
+    session.flush()
+    return None
