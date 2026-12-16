@@ -13,6 +13,7 @@ router = APIRouter(prefix="/api/signals", tags=["signals"])
 
 @router.get("", response_model=ApiResponse[FeedData])
 def list_feed(
+    session: deps.DbSession,
     tier: Tier = Tier.NOW,
     facility_type: str | None = Query(default=None, alias="facilityType", min_length=1, max_length=30),
     page: int = Query(default=1, ge=1),
@@ -21,4 +22,4 @@ def list_feed(
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[FeedData]:
     """탭별 건수와 기사 카드 목록"""
-    return ApiResponse(trace_id=trace_id, data=service.list_feed(user_id, tier, facility_type, page, size))
+    return ApiResponse(trace_id=trace_id, data=service.list_feed(session, user_id, tier, facility_type, page, size))
