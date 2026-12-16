@@ -77,6 +77,9 @@ def test_카드에_판정과_원문_문장과_내_표시가_담긴다(
             "tierReason": f"개소 예정 {open_date}(30일 남음), 담당자 없음",
             "loweredReason": None,
             "expectedOpenDate": str(open_date),
+            "expectedOpenText": "오는 8월 준공",
+            "budgetStage": 1,
+            "budgetAmountKrw": None,
             "daysUntilOpen": 30,
             "chunks": {
                 "budgetAmount": None,
