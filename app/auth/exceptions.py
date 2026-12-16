@@ -23,3 +23,26 @@ class AccountNotAllowedError(DomainError):
             code="ACCOUNT_NOT_ALLOWED",
             message="접근 권한이 없습니다. 운영자에게 문의하세요.",
         )
+
+
+class AccountInputError(DomainError):
+    """계정 생성 입력값 길이 오류, 400"""
+
+    def __init__(self, field: str):
+        super().__init__(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_REQUEST",
+            message="요청 형식이 올바르지 않습니다.",
+            details={"field": field},
+        )
+
+
+class LoginIdTakenError(DomainError):
+    """이미 쓰는 로그인 아이디, 409"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            code="LOGIN_ID_TAKEN",
+            message="이미 사용 중인 아이디입니다.",
+        )
