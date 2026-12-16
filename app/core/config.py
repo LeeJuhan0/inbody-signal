@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str
+    jwt_private_key: str
+    jwt_public_key: str
+    jwt_key_id: str
 
 
 @lru_cache
