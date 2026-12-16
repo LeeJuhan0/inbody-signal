@@ -1,0 +1,19 @@
+[project]
+name = "inbody-signal"
+version = "0.1.0"
+description = "공공 영업 시그널 수집·우선순위 판단 서비스"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
