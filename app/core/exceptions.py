@@ -25,3 +25,10 @@ class TokenExpiredError(DomainError):
 
     def __init__(self):
         super().__init__(status_code=401, code="TOKEN_EXPIRED", message="로그인 시간이 만료되었습니다.")
+
+
+class ForbiddenError(DomainError):
+    """본인 것이 아닌 자원에 대한 요청, 403"""
+
+    def __init__(self):
+        super().__init__(status_code=403, code="FORBIDDEN", message="권한이 없습니다.")

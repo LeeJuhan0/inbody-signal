@@ -4,25 +4,29 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.auth import repository as auth_repository
 from app.bids import repository as bids_repository
 from app.bids.enums import ProcurementStatus
 from app.bids.models import BidNotice
 from app.core import clock
 from app.core.config import get_settings
-from app.core.schemas import PageOut
+from app.core.exceptions import ForbiddenError
+from app.core.schemas import ListData, PageOut
 from app.organizations import repository as organizations_repository
 from app.organizations import utils as organizations_utils
 from app.organizations.enums import DepartmentSource
 from app.organizations.models import OrganizationDepartment
 from app.signals import repository, utils
 from app.signals.enums import Tier
-from app.signals.models import Signal, SignalMark, TierJudgment
+from app.signals.models import Comment, Signal, SignalMark, TierJudgment
 from app.signals.schemas import (
     ChunksOut,
+    CommentOut,
+    CommentRequest,
     DepartmentOut,
     FeedData,
     MarksOut,
-    OwnerOut,
+    UserRefOut,
     PriceRangeOut,
     ProcurementOut,
     SignalCardOut,
@@ -80,7 +84,7 @@ def list_feed(session: Session, user_id: UUID, tier: Tier, facility_type: str | 
             procurement=_procurement_out(signal, notices),
             department=_department_out(signal, departments, notices),
             price_range=_price_range_out(signal, price_ranges),
-            owner=OwnerOut(user_id=signal.deal.owner_id, name=signal.deal.owner.name) if signal.deal else None,
+            owner=UserRefOut(user_id=signal.deal.owner_id, name=signal.deal.owner.name) if signal.deal else None,
             comment_count=comment_counts.get(signal.id, 0),
             my_marks=_marks_out(marks.get(signal.id)),
             article_url=signal.article_url,
@@ -93,6 +97,47 @@ def list_feed(session: Session, user_id: UUID, tier: Tier, facility_type: str | 
         page=PageOut(
             page=page, size=size, total_items=len(in_tab), total_pages=utils.total_pages(len(in_tab), size)
         ),
+    )
+
+
+
+def list_comments(session: Session, user_id: UUID, signal_id: UUID, page: int, size: int) -> ListData[CommentOut]:
+    """기사의 댓글 한 페이지"""
+    signal = repository.get_signal(session, signal_id)
+    comments = repository.list_comments(session, signal.id, (page - 1) * size, size)
+    total_items = repository.count_comments(session, [signal.id]).get(signal.id, 0)
+    return ListData(
+        items=[_comment_out(comment, comment.author.name, user_id) for comment in comments],
+        page=PageOut(page=page, size=size, total_items=total_items, total_pages=utils.total_pages(total_items, size)),
+    )
+
+
+def create_comment(session: Session, user_id: UUID, signal_id: UUID, request: CommentRequest) -> CommentOut:
+    """로그인 사용자의 댓글 등록"""
+    signal = repository.get_signal(session, signal_id)
+    author = auth_repository.get_user(session, user_id)
+    comment = repository.save_comment(session, signal.id, author.id, request.content)
+    return _comment_out(comment, author.name, user_id)
+
+
+def delete_comment(session: Session, user_id: UUID, comment_id: UUID) -> None:
+    """본인 댓글 삭제"""
+    comment = repository.get_comment(session, comment_id)
+    if comment.author_id != user_id:
+        raise ForbiddenError()
+
+    repository.delete_comment(session, comment)
+    return None
+
+
+def _comment_out(comment: Comment, author_name: str, user_id: UUID) -> CommentOut:
+    """댓글 응답과 내 것 여부"""
+    return CommentOut(
+        comment_id=comment.id,
+        author=UserRefOut(user_id=comment.author_id, name=author_name),
+        content=comment.content,
+        created_at=comment.created_at,
+        mine=comment.author_id == user_id,
     )
 
 

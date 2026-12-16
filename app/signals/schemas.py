@@ -1,6 +1,8 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
+
+from pydantic import StringConstraints
 
 from app.bids.enums import ProcurementStatus
 from app.core.schemas import CamelModel, CamelValue, ListData
@@ -53,8 +55,8 @@ class PriceRangeOut(CamelModel):
     case_count: int
 
 
-class OwnerOut(CamelModel):
-    """기사를 맡은 담당자"""
+class UserRefOut(CamelModel):
+    """담당자나 작성자를 가리키는 사용자"""
 
     user_id: UUID
     name: str
@@ -89,7 +91,7 @@ class SignalCardOut(CamelModel):
     procurement: ProcurementOut
     department: DepartmentOut
     price_range: PriceRangeOut | None
-    owner: OwnerOut | None
+    owner: UserRefOut | None
     comment_count: int
     my_marks: MarksOut
     article_url: str
@@ -99,3 +101,19 @@ class FeedData(ListData[SignalCardOut]):
     """피드 목록 탭별 건수와 카드"""
 
     counts: TierCountsOut
+
+
+class CommentRequest(CamelModel):
+    """댓글 등록 요청"""
+
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class CommentOut(CamelModel):
+    """댓글 한 개와 내 것 여부"""
+
+    comment_id: UUID
+    author: UserRefOut
+    content: str
+    created_at: datetime
+    mine: bool

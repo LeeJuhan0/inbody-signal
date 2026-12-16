@@ -777,7 +777,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 { "content": "8월 준공이면 장비 구매는 이달 안에 정해질 듯합니다." }
 ```
 
-오류: 400 `INVALID_REQUEST`(빈 값·1,000자 초과), 404 `SIGNAL_NOT_FOUND`, 429 `RATE_LIMITED`.
+오류: 400 `INVALID_REQUEST`(빈 값·1,000자 초과), 404 `SIGNAL_NOT_FOUND`, 429 `RATE_LIMITED`. 분당 상한(429)은 아직 걸지 않았다(보류).
 
 ### 4.14 댓글 삭제 — `DELETE /comments/{commentId}`
 

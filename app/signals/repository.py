@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.bids.models import BidNotice
 from app.deals.models import Deal
 from app.signals.enums import AnalysisStatus
+from app.signals.exceptions import CommentNotFoundError, SignalNotFoundError
 from app.signals.models import Comment, Signal, SignalAnalysis, SignalChunk, SignalEval, SignalMark
 
 
@@ -53,3 +54,46 @@ def list_price_ranges(session: Session, facility_types: list[str]) -> dict[str, 
         .group_by(SignalEval.facility_type)
     )
     return {facility_type: (low, high, count) for facility_type, low, high, count in session.execute(statement)}
+
+
+def get_signal(session: Session, signal_id: UUID) -> Signal:
+    """id로 기사 조회, 없으면 예외"""
+    signal = session.get(Signal, signal_id)
+    if signal is None:
+        raise SignalNotFoundError()
+    return signal
+
+
+def list_comments(session: Session, signal_id: UUID, offset: int, limit: int) -> list[Comment]:
+    """기사의 댓글을 오래된 순으로 한 페이지"""
+    statement = (
+        select(Comment)
+        .where(Comment.signal_id == signal_id)
+        .options(joinedload(Comment.author))
+        .order_by(Comment.created_at, Comment.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(session.scalars(statement))
+
+
+def get_comment(session: Session, comment_id: UUID) -> Comment:
+    """id로 댓글 조회, 없으면 예외"""
+    comment = session.get(Comment, comment_id)
+    if comment is None:
+        raise CommentNotFoundError()
+    return comment
+
+
+def save_comment(session: Session, signal_id: UUID, author_id: UUID, content: str) -> Comment:
+    """댓글 저장 후 id와 시각 확정"""
+    comment = Comment(signal_id=signal_id, author_id=author_id, content=content)
+    session.add(comment)
+    session.flush()
+    return comment
+
+
+def delete_comment(session: Session, comment: Comment) -> None:
+    """댓글 행 삭제"""
+    session.delete(comment)
+    return None

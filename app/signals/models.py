@@ -7,6 +7,7 @@ from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Text, Uu
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.auth.models import User
 from app.bids.enums import ProcurementStatus
 from app.bids.models import SignalProcurement
 from app.core import ids
@@ -204,6 +205,8 @@ class Comment(Base):
     signal_id: Mapped[UUID] = mapped_column(ForeignKey("signals.id"))
     author_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     content: Mapped[str] = mapped_column(String(1000))
+
+    author: Mapped[User] = relationship(lazy="raise")
 
 
 class SignalMark(Base):
