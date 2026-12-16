@@ -47,6 +47,11 @@ def is_access_allowed(is_active: bool) -> bool:
     return is_active
 
 
+def is_origin_allowed(origin: str | None, allowed_origins: str) -> bool:
+    """Origin 헤더 허용 목록 대조, 없으면 통과"""
+    return origin is None or origin in {allowed.strip() for allowed in allowed_origins.split(",")}
+
+
 def hash_refresh_token(token: str) -> str:
     """Refresh 토큰 저장용 SHA-256 해시"""
     return hashlib.sha256(token.encode()).hexdigest()
