@@ -110,3 +110,12 @@ class CommentOut(CamelModel):
     content: str
     created_at: datetime
     mine: bool
+
+
+class RestoreOut(CamelModel):
+    """되돌린 뒤 다시 판정한 단계"""
+
+    signal_id: UUID
+    tier: Tier
+    tier_reason: str
+    lowered_reason: Annotated[LoweredReason, CamelValue] | None
