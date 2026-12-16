@@ -1,17 +1,17 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 
 from app import deps
-from app.core.schemas import ApiResponse
+from app.core.schemas import ApiResponse, ListData
 from app.signals import service
 from app.signals.enums import Tier
-from app.signals.schemas import FeedData
+from app.signals.schemas import CommentOut, CommentRequest, FeedData
 
-router = APIRouter(prefix="/api/signals", tags=["signals"])
+router = APIRouter(prefix="/api", tags=["signals"])
 
 
-@router.get("", response_model=ApiResponse[FeedData])
+@router.get("/signals", response_model=ApiResponse[FeedData])
 def list_feed(
     session: deps.DbSession,
     tier: Tier = Tier.NOW,
@@ -23,3 +23,39 @@ def list_feed(
 ) -> ApiResponse[FeedData]:
     """탭별 건수와 기사 카드 목록"""
     return ApiResponse(trace_id=trace_id, data=service.list_feed(session, user_id, tier, facility_type, page, size))
+
+
+@router.get("/signals/{signal_id}/comments", response_model=ApiResponse[ListData[CommentOut]])
+def list_comments(
+    signal_id: UUID,
+    session: deps.DbSession,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[ListData[CommentOut]]:
+    """기사의 댓글 목록"""
+    return ApiResponse(trace_id=trace_id, data=service.list_comments(session, user_id, signal_id, page, size))
+
+
+@router.post(
+    "/signals/{signal_id}/comments", response_model=ApiResponse[CommentOut], status_code=status.HTTP_201_CREATED
+)
+def create_comment(
+    signal_id: UUID,
+    request_body: CommentRequest,
+    session: deps.DbSession,
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[CommentOut]:
+    """로그인 사용자의 댓글 등록"""
+    return ApiResponse(trace_id=trace_id, data=service.create_comment(session, user_id, signal_id, request_body))
+
+
+@router.delete("/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_comment(
+    comment_id: UUID, session: deps.DbSession, user_id: UUID = Depends(deps.get_current_user_id)
+) -> None:
+    """본인 댓글 삭제"""
+    service.delete_comment(session, user_id, comment_id)
+    return None
