@@ -24,6 +24,7 @@ class BidNotice(Base):
     kind: Mapped[str | None] = mapped_column(String(30))
     official_name: Mapped[str | None] = mapped_column(String(50))
     official_phone: Mapped[str | None] = mapped_column(String(30))
+    notice_url: Mapped[str | None] = mapped_column(String(500))
 
 
 class BidMatch(Base):

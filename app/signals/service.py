@@ -9,14 +9,20 @@ from app.clients import postgres
 from app.core import clock
 from app.core.config import get_settings
 from app.core.schemas import PageOut
+from app.organizations import repository as organizations_repository
+from app.organizations import utils as organizations_utils
+from app.organizations.enums import DepartmentSource
+from app.organizations.models import OrganizationDepartment
 from app.signals import repository, utils
 from app.signals.enums import Tier
 from app.signals.models import Signal, SignalMark, TierJudgment
 from app.signals.schemas import (
     ChunksOut,
+    DepartmentOut,
     FeedData,
     MarksOut,
     OwnerOut,
+    PriceRangeOut,
     ProcurementOut,
     SignalCardOut,
     TierCountsOut,
@@ -41,11 +47,16 @@ def list_feed(user_id: UUID, tier: Tier, facility_type: str | None, page: int, s
         comment_counts = repository.count_comments(session, signal_ids)
         marks = {mark.signal_id: mark for mark in repository.list_marks(session, user_id, signal_ids)}
         chunk_texts = {(chunk.signal_id, chunk.slot): chunk.text for chunk in repository.list_chunks(session, signal_ids)}
+        analyses = [signal.analysis for signal, _ in on_page if signal.analysis]
+        organization_ids = [analysis.organization_id for analysis in analyses if analysis.organization_id]
+        departments = organizations_repository.list_departments(session, organization_ids)
+        facility_types = [analysis.facility_type for analysis in analyses if analysis.facility_type]
+        price_ranges = repository.list_price_ranges(session, facility_types)
         notice_nos = [
             signal.procurement.first_bid_notice_no
             for signal, _ in on_page
             if signal.procurement and signal.procurement.first_bid_notice_no
-        ]
+        ] + [department.source_bid_notice_no for department in departments if department.source_bid_notice_no]
         notices = {notice.bid_notice_no: notice for notice in bids_repository.list_notices(session, notice_nos)}
 
         items = [
@@ -64,6 +75,8 @@ def list_feed(user_id: UUID, tier: Tier, facility_type: str | None, page: int, s
                 days_until_open=_days_until(_open_date(signal), today),
                 chunks=_chunks_out(signal.id, chunk_texts),
                 procurement=_procurement_out(signal, notices),
+                department=_department_out(signal, departments, notices),
+                price_range=_price_range_out(signal, price_ranges),
                 owner=OwnerOut(user_id=signal.deal.owner_id, name=signal.deal.owner.name) if signal.deal else None,
                 comment_count=comment_counts.get(signal.id, 0),
                 my_marks=_marks_out(marks.get(signal.id)),
@@ -106,13 +119,18 @@ def _procurement_out(signal: Signal, notices: dict[str, BidNotice]) -> Procureme
     procurement = signal.procurement
     if procurement is None:
         return ProcurementOut(
-            status=ProcurementStatus.NOT_FOUND, first_notice_date=None, notice_title=None, org_notice_count=0
+            status=ProcurementStatus.NOT_FOUND,
+            first_notice_date=None,
+            notice_title=None,
+            notice_url=None,
+            org_notice_count=0,
         )
     notice = notices.get(procurement.first_bid_notice_no or "")
     return ProcurementOut(
         status=procurement.status,
         first_notice_date=procurement.first_notice_date,
         notice_title=notice.title if notice else None,
+        notice_url=notice.notice_url if notice else None,
         org_notice_count=procurement.org_notice_count,
     )
 
@@ -120,3 +138,41 @@ def _procurement_out(signal: Signal, notices: dict[str, BidNotice]) -> Procureme
 def _marks_out(mark: SignalMark | None) -> MarksOut:
     """내 표시, 없으면 둘 다 꺼짐"""
     return MarksOut(liked=mark.liked if mark else False, saved=mark.saved if mark else False)
+
+
+def _department_out(
+    signal: Signal, departments: list[OrganizationDepartment], notices: dict[str, BidNotice]
+) -> DepartmentOut:
+    """담당자 입력, 기사 문장, 과거 공고 순 부서"""
+    analysis = signal.analysis
+    organization_id = analysis.organization_id if analysis else None
+    facility_type = analysis.facility_type if analysis else None
+    typed = organizations_utils.pick_department(departments, organization_id, facility_type, DepartmentSource.USER_INPUT)
+    if typed is not None:
+        return DepartmentOut(
+            name=typed.dept_name, source="userInput", evidence=None, phone=typed.dept_phone, source_url=None
+        )
+    if analysis is not None and analysis.dept_name:
+        return DepartmentOut(
+            name=analysis.dept_name, source="article", evidence=analysis.dept_evidence, phone=None, source_url=None
+        )
+    past = organizations_utils.pick_department(departments, organization_id, facility_type, DepartmentSource.PAST_NOTICE)
+    if past is not None:
+        notice = notices.get(past.source_bid_notice_no or "")
+        return DepartmentOut(
+            name=past.dept_name,
+            source="pastNotice",
+            evidence=notice.title if notice else None,
+            phone=past.dept_phone,
+            source_url=notice.notice_url if notice else None,
+        )
+    return DepartmentOut(name=None, source="unknown", evidence=None, phone=None, source_url=None)
+
+
+def _price_range_out(signal: Signal, price_ranges: dict[str, tuple[int, int, int]]) -> PriceRangeOut | None:
+    """기사의 시설 유형에 해당하는 금액 범위"""
+    facility_type = signal.analysis.facility_type if signal.analysis else None
+    if facility_type not in price_ranges:
+        return None
+    low, high, count = price_ranges[facility_type]
+    return PriceRangeOut(min_krw=low, max_krw=high, case_count=count)

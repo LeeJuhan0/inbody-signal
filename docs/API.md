@@ -221,7 +221,9 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 1. 기사는 한 탭에만 들어간다. 판정 규칙은 5.1절.
 2. 내려간 기사도 숨기지 않는다. `loweredReason`과 근거(`procurement`)를 함께 내린다.
 3. `counts`는 `facilityType`·`saved` 필터를 적용한 뒤의 탭별 건수다 `초안`.
-4. `priceRange`는 같은 시설 유형의 과거 공고 금액 범위다. 사례가 없으면 null. 불러오지 못하면 null로 두고 `partialErrors`에 `"priceRange"`를 넣는다(카드는 그대로 내려간다) `초안`.
+4. `priceRange`는 같은 시설 유형의 과거 공고 금액 범위다 — 확정(2026-12-17). 평가 데이터(`signal_evals`)에서 시설 유형이 같고 공고번호가 있는 건을 찾아, 그 공고(`bid_notices`)의 배정 예산으로 최소·최대·건수를 낸다. 예산이 없는 공고는 세지 않는다. 사례가 없으면 null. `partialErrors`는 아직 내리지 않는다(보류).
+6. 담당 부서는 담당자 입력, 기사 문장, 과거 공고 순으로 처음 있는 것을 쓴다 — 확정(2026-12-17). 담당자가 고친 값의 신뢰도가 가장 높다. 담당자 입력과 과거 공고는 같은 기관의 것만 보고, 시설 유형이 같은 줄이 공통 줄보다 먼저다. 셋 다 없으면 `source`가 `unknown`이고 이름은 null이다. `referenceDeptTypes`는 출처가 정해지지 않아 내리지 않는다(보류).
+7. `noticeUrl`과 `department.sourceUrl`은 공고를 수집할 때 나라장터 API가 준 상세 주소(`bid_notices.notice_url`)다 — 확정(2026-12-17). 서버가 주소를 조립하지 않는다.
 5. 유사도·확률·점수 필드는 없다.
 
 **응답** 200
@@ -270,8 +272,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
           "source": "unknown",
           "evidence": null,
           "phone": null,
-          "sourceUrl": null,
-          "referenceDeptTypes": ["산림과"]
+          "sourceUrl": null
         },
         "priceRange": { "minKrw": 47000000, "maxKrw": 94955000, "caseCount": 3 },
         "owner": null,
@@ -310,11 +311,11 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | items[].procurement.noticeUrl | string | Y | 나라장터 링크 |
 | items[].procurement.orgNoticeCount | number | N | 같은 기관의 수집된 공고 수(다른 시설 포함) |
 | items[].department.name | string | Y | 담당 부서. 근거가 없으면 null(화면은 "부서 미확인"). 추측한 이름을 넣지 않는다 |
-| items[].department.source | string | N | `article` \| `pastNotice` \| `userInput` \| `unknown` |
-| items[].department.evidence | string | Y | `article`이면 기사 문장, `pastNotice`면 공고명 |
+| items[].department.source | string | N | `userInput` \| `article` \| `pastNotice` \| `unknown`. 이 순서로 처음 있는 것(규칙 6) |
+| items[].department.evidence | string | Y | `article`이면 기사 문장, `pastNotice`면 공고명, 그 밖에는 null |
 | items[].department.phone | string | Y | 부서 대표 번호(개인 이름·이메일은 내리지 않는다) |
-| items[].department.sourceUrl | string | Y | `pastNotice`일 때 공고 링크 `초안` |
-| items[].department.referenceDeptTypes | string[] | N | 같은 시설 유형 과거 사례의 발주 부서 종류(참고용). 없으면 빈 배열 `초안` |
+| items[].department.sourceUrl | string | Y | `pastNotice`일 때 공고 링크 |
+| items[].department.referenceDeptTypes | string[] | N | 보류. 지금은 내리지 않는다 |
 | items[].priceRange.minKrw / maxKrw | number | Y | 같은 시설 유형 과거 공고 금액 범위(원). `priceRange` 자체가 null일 수 있다 |
 | items[].priceRange.caseCount | number | Y | 범위를 만든 사례 수 |
 | items[].owner | object | Y | 담당자 `{userId, name}`. 없으면 null |

@@ -3,9 +3,10 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
+from app.bids.models import BidNotice
 from app.deals.models import Deal
 from app.signals.enums import AnalysisStatus
-from app.signals.models import Comment, Signal, SignalAnalysis, SignalChunk, SignalMark
+from app.signals.models import Comment, Signal, SignalAnalysis, SignalChunk, SignalEval, SignalMark
 
 
 def list_analyzed_signals(session: Session, facility_type: str | None) -> list[Signal]:
@@ -41,3 +42,14 @@ def list_chunks(session: Session, signal_ids: list[UUID]) -> list[SignalChunk]:
     """기사들의 청크 문장"""
     statement = select(SignalChunk).where(SignalChunk.signal_id.in_(signal_ids))
     return list(session.scalars(statement))
+
+
+def list_price_ranges(session: Session, facility_types: list[str]) -> dict[str, tuple[int, int, int]]:
+    """시설 유형별 과거 공고 예산 최소 최대 건수"""
+    statement = (
+        select(SignalEval.facility_type, func.min(BidNotice.budget_krw), func.max(BidNotice.budget_krw), func.count())
+        .join(BidNotice, BidNotice.bid_notice_no == SignalEval.bid_notice_no)
+        .where(SignalEval.facility_type.in_(facility_types), BidNotice.budget_krw.is_not(None))
+        .group_by(SignalEval.facility_type)
+    )
+    return {facility_type: (low, high, count) for facility_type, low, high, count in session.execute(statement)}

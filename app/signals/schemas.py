@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from app.bids.enums import ProcurementStatus
@@ -31,7 +31,26 @@ class ProcurementOut(CamelModel):
     status: Annotated[ProcurementStatus, CamelValue]
     first_notice_date: date | None
     notice_title: str | None
+    notice_url: str | None
     org_notice_count: int
+
+
+class DepartmentOut(CamelModel):
+    """담당 부서와 그 근거"""
+
+    name: str | None
+    source: Literal["userInput", "article", "pastNotice", "unknown"]
+    evidence: str | None
+    phone: str | None
+    source_url: str | None
+
+
+class PriceRangeOut(CamelModel):
+    """같은 시설 유형 과거 공고 금액 범위"""
+
+    min_krw: int
+    max_krw: int
+    case_count: int
 
 
 class OwnerOut(CamelModel):
@@ -65,6 +84,8 @@ class SignalCardOut(CamelModel):
     days_until_open: int | None
     chunks: ChunksOut
     procurement: ProcurementOut
+    department: DepartmentOut
+    price_range: PriceRangeOut | None
     owner: OwnerOut | None
     comment_count: int
     my_marks: MarksOut
