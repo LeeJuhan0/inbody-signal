@@ -171,7 +171,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
   "data": {
     "userId": "7",
     "name": "홍길동",
-    "email": "user@example.com",
+    "email": null,
     "role": "member",
     "employeeNo": null,
     "department": null,
@@ -186,7 +186,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 |---|---|---|---|
 | userId | string | N | 내부 사용자 id. 로그인 아이디가 아니다 |
 | name | string | N | 이름 |
-| email | string | N | 이메일 |
+| email | string | Y | 이메일. 로그인 수단에 이메일이 있을 때만 나온다. 아이디·비밀번호 계정은 null이고 ERP 연동 뒤에 채워진다 |
 | role | string | N | `member` \| `admin`(5절). `admin`이면 화면이 관리자 대시보드 메뉴를 보인다 |
 | employeeNo | string | Y | 사번. ERP 연동 전에는 null |
 | department | string | Y | 부서. ERP 연동 전에는 null |

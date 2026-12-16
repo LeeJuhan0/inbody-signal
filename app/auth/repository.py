@@ -81,3 +81,14 @@ def revoke_refresh_token(session: Session, token_hash: str, revoked_at: datetime
     )
     session.execute(statement)
     return None
+
+
+def find_user(session: Session, user_id: UUID) -> User | None:
+    """id로 사용자 조회, 없으면 None"""
+    return session.get(User, user_id)
+
+
+def list_identities(session: Session, user_id: UUID) -> list[UserIdentity]:
+    """사용자에 연결된 로그인 수단 목록"""
+    statement = select(UserIdentity).where(UserIdentity.user_id == user_id).order_by(UserIdentity.id)
+    return list(session.scalars(statement))

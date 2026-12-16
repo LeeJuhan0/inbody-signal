@@ -9,3 +9,17 @@ class DomainError(HTTPException):
         self.code = code
         self.message = message
         self.details = details
+
+
+class UnauthorizedError(DomainError):
+    """Access 토큰 없음 또는 검증 실패, 401"""
+
+    def __init__(self):
+        super().__init__(status_code=401, code="UNAUTHORIZED", message="로그인이 필요합니다.")
+
+
+class TokenExpiredError(DomainError):
+    """Access 토큰 만료, 401"""
+
+    def __init__(self):
+        super().__init__(status_code=401, code="TOKEN_EXPIRED", message="로그인 시간이 만료되었습니다.")

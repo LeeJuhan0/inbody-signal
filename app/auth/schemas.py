@@ -1,6 +1,9 @@
+from uuid import UUID
+
 from pydantic import Field
 
 from app.auth import utils
+from app.auth.enums import IdentityProvider, UserRole
 from app.core.schemas import CamelModel
 
 
@@ -16,3 +19,21 @@ class TokenOut(CamelModel):
 
     access_token: str
     expires_in: int
+
+
+class IdentityOut(CamelModel):
+    """사용자에 연결된 로그인 수단"""
+
+    provider: IdentityProvider
+
+
+class MeOut(CamelModel):
+    """로그인한 사용자 본인 정보"""
+
+    user_id: UUID
+    name: str
+    email: str | None
+    role: UserRole
+    employee_no: str | None
+    department: str | None
+    identities: list[IdentityOut]

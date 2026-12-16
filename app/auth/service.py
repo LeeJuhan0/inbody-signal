@@ -15,10 +15,11 @@ from app.auth.exceptions import (
     RefreshTokenInvalidError,
 )
 from app.auth.models import RefreshToken
-from app.auth.schemas import LoginRequest, TokenOut
+from app.auth.schemas import IdentityOut, LoginRequest, MeOut, TokenOut
 from app.clients import postgres
 from app.core import clock, ids
 from app.core.config import get_settings
+from app.core.exceptions import UnauthorizedError
 
 
 @lru_cache
@@ -78,6 +79,25 @@ def logout(refresh_token: str | None) -> None:
     with postgres.transaction() as session:
         repository.revoke_refresh_token(session, utils.hash_refresh_token(refresh_token), clock.now_utc())
     return None
+
+
+def get_me(user_id: UUID) -> MeOut:
+    """로그인한 사용자 본인 정보 조회"""
+    with postgres.transaction() as session:
+        user = repository.find_user(session, user_id)
+        if user is None:
+            raise UnauthorizedError()
+
+        identities = repository.list_identities(session, user.id)
+        return MeOut(
+            user_id=user.id,
+            name=user.name,
+            email=utils.first_email([identity.email for identity in identities]),
+            role=user.role,
+            employee_no=user.employee_no,
+            department=user.department,
+            identities=[IdentityOut(provider=identity.provider) for identity in identities],
+        )
 
 
 def _issue_tokens(session: Session, user_id: UUID, now: datetime) -> tuple[TokenOut, str, RefreshToken]:

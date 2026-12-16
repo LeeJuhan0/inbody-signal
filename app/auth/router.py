@@ -1,14 +1,16 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Cookie, Depends, Response, status
 
 from app import deps
 from app.auth import service, utils
-from app.auth.schemas import LoginRequest, TokenOut
+from app.auth.schemas import LoginRequest, MeOut, TokenOut
 from app.core.schemas import ApiResponse
 
 REFRESH_COOKIE_NAME = "refresh_token"
 REFRESH_COOKIE_PATH = "/api/auth"
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
+router = APIRouter(prefix="/api", tags=["auth"])
 
 
 def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
@@ -25,7 +27,7 @@ def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
     return None
 
 
-@router.post("/login", response_model=ApiResponse[TokenOut])
+@router.post("/auth/login", response_model=ApiResponse[TokenOut])
 def login(
     request_body: LoginRequest,
     response: Response,
@@ -37,7 +39,7 @@ def login(
     return ApiResponse(trace_id=trace_id, data=token)
 
 
-@router.post("/token/refresh", response_model=ApiResponse[TokenOut], dependencies=[Depends(deps.verify_origin)])
+@router.post("/auth/token/refresh", response_model=ApiResponse[TokenOut], dependencies=[Depends(deps.verify_origin)])
 def refresh(
     response: Response,
     refresh_token: str | None = Cookie(default=None),
@@ -49,9 +51,18 @@ def refresh(
     return ApiResponse(trace_id=trace_id, data=token)
 
 
-@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(deps.verify_origin)])
+@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(deps.verify_origin)])
 def logout(response: Response, refresh_token: str | None = Cookie(default=None)) -> None:
     """Refresh 폐기와 쿠키 삭제"""
     service.logout(refresh_token)
     response.delete_cookie(REFRESH_COOKIE_NAME, path=REFRESH_COOKIE_PATH, httponly=True, secure=True, samesite="strict")
     return None
+
+
+@router.get("/me", response_model=ApiResponse[MeOut])
+def get_me(
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[MeOut]:
+    """로그인한 사용자 본인 정보"""
+    return ApiResponse(trace_id=trace_id, data=service.get_me(user_id))
