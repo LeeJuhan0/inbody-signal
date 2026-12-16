@@ -11,6 +11,7 @@ from app.auth.exceptions import (
     AccountInputError,
     AccountNotAllowedError,
     InvalidCredentialsError,
+    LoginIdNotFoundError,
     LoginIdTakenError,
     RefreshTokenInvalidError,
 )
@@ -98,6 +99,23 @@ def get_me(user_id: UUID) -> MeOut:
             department=user.department,
             identities=[IdentityOut(provider=identity.provider) for identity in identities],
         )
+
+
+def reset_password(login_id: str, password: str) -> None:
+    """운영자의 비밀번호 교체와 Refresh 전체 폐기"""
+    invalid_field = utils.invalid_account_field(login_id, login_id, password)
+    if invalid_field is not None:
+        raise AccountInputError(invalid_field)
+
+    password_hash = utils.hash_password(password)
+    with postgres.transaction() as session:
+        identity = repository.find_password_identity(session, login_id)
+        if identity is None:
+            raise LoginIdNotFoundError()
+
+        repository.change_password_hash(session, identity, password_hash)
+        repository.revoke_refresh_tokens(session, identity.user_id, clock.now_utc())
+    return None
 
 
 def _issue_tokens(session: Session, user_id: UUID, now: datetime) -> tuple[TokenOut, str, RefreshToken]:
