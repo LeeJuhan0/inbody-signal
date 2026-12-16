@@ -3,6 +3,7 @@ import getpass
 import sys
 
 from app.auth import service
+from app.clients import postgres
 
 
 def main() -> None:
@@ -13,7 +14,8 @@ def main() -> None:
     parser.add_argument("--admin", action="store_true", help="관리자 권한으로 만든다")
     arguments = parser.parse_args()
     password = getpass.getpass("비밀번호 (8~128자): ")
-    user_id = service.create_account(arguments.login_id, arguments.name, password, arguments.admin)
+    with postgres.transaction() as session:
+        user_id = service.create_account(session, arguments.login_id, arguments.name, password, arguments.admin)
     sys.stdout.write(f"계정을 만들었습니다. userId={user_id}\n")
     return None
 
