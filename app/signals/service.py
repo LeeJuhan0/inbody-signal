@@ -17,7 +17,8 @@ from app.organizations import utils as organizations_utils
 from app.organizations.enums import DepartmentSource
 from app.organizations.models import OrganizationDepartment
 from app.signals import repository, utils
-from app.signals.enums import Tier
+from app.signals.enums import LoweredReason, Tier
+from app.signals.exceptions import SignalNotRestorableError
 from app.signals.models import Comment, Signal, SignalMark, TierJudgment
 from app.signals.schemas import (
     ChunksOut,
@@ -28,6 +29,7 @@ from app.signals.schemas import (
     MarksOut,
     PriceRangeOut,
     ProcurementOut,
+    RestoreOut,
     SignalCardOut,
     TierCountsOut,
 )
@@ -127,6 +129,22 @@ def delete_comment(session: Session, user_id: UUID, comment_id: UUID) -> None:
 
     repository.delete_comment(session, comment)
     return None
+
+
+
+def restore_signal(session: Session, user_id: UUID, signal_id: UUID) -> RestoreOut:
+    """무관으로 내려간 기사를 되돌려 다시 판정"""
+    today = clock.today_kst()
+    now_window_months = get_settings().now_window_months
+    signal = repository.get_signal_for_update(session, signal_id)
+    if signal.judge_tier(today, now_window_months).lowered_reason != LoweredReason.IRRELEVANT:
+        raise SignalNotRestorableError()
+
+    repository.save_restore(session, signal, user_id)
+    judgment = signal.judge_tier(today, now_window_months)
+    return RestoreOut(
+        signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
+    )
 
 
 def _comment_out(comment: Comment, author_name: str, user_id: UUID) -> CommentOut:

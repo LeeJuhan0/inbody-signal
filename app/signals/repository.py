@@ -7,7 +7,15 @@ from app.bids.models import BidNotice
 from app.deals.models import Deal
 from app.signals.enums import AnalysisStatus
 from app.signals.exceptions import CommentNotFoundError, SignalNotFoundError
-from app.signals.models import Comment, Signal, SignalAnalysis, SignalChunk, SignalEval, SignalMark
+from app.signals.models import (
+    Comment,
+    Signal,
+    SignalAnalysis,
+    SignalChunk,
+    SignalEval,
+    SignalMark,
+    SignalRestore,
+)
 
 
 def list_analyzed_signals(session: Session, facility_type: str | None) -> list[Signal]:
@@ -116,3 +124,11 @@ def get_signal_for_update(session: Session, signal_id: UUID) -> Signal:
     if signal is None:
         raise SignalNotFoundError()
     return signal
+
+
+def save_restore(session: Session, signal: Signal, restored_by_id: UUID) -> SignalRestore:
+    """무관 되돌리기 기록 저장"""
+    restore = SignalRestore(signal_id=signal.id, restored_by_id=restored_by_id)
+    signal.restore = restore
+    session.flush()
+    return restore

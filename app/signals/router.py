@@ -6,7 +6,7 @@ from app import deps
 from app.core.schemas import ApiResponse, ListData
 from app.signals import service
 from app.signals.enums import Tier
-from app.signals.schemas import CommentOut, CommentRequest, FeedData
+from app.signals.schemas import CommentOut, CommentRequest, FeedData, RestoreOut
 
 router = APIRouter(prefix="/api", tags=["signals"])
 
@@ -59,3 +59,14 @@ def delete_comment(
     """본인 댓글 삭제"""
     service.delete_comment(session, user_id, comment_id)
     return None
+
+
+@router.post("/signals/{signal_id}/restore", response_model=ApiResponse[RestoreOut])
+def restore_signal(
+    signal_id: UUID,
+    session: deps.DbSession,
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[RestoreOut]:
+    """무관으로 내려간 기사 되돌리기"""
+    return ApiResponse(trace_id=trace_id, data=service.restore_signal(session, user_id, signal_id))
