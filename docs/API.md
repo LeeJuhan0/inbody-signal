@@ -225,6 +225,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 6. 담당 부서는 담당자 입력, 기사 문장, 과거 공고 순으로 처음 있는 것을 쓴다 — 확정(2026-12-17). 담당자가 고친 값의 신뢰도가 가장 높다. 담당자 입력과 과거 공고는 같은 기관의 것만 보고, 시설 유형이 같은 줄이 공통 줄보다 먼저다. 셋 다 없으면 `source`가 `unknown`이고 이름은 null이다. `referenceDeptTypes`는 출처가 정해지지 않아 내리지 않는다(보류).
 7. `noticeUrl`과 `department.sourceUrl`은 공고를 수집할 때 나라장터 API가 준 상세 주소(`bid_notices.notice_url`)다 — 확정(2026-12-17). 서버가 주소를 조립하지 않는다.
 5. 유사도·확률·점수 필드는 없다.
+8. 예산·기관·수요·시기 한 줄 문구(`bant`)는 서버가 만들지 않는다 — 확정(2026-12-17). 값(`budgetStage`, `budgetAmountKrw`, `orgName`, `facilityType`, `expectedOpenText`)만 내리고 화면이 라벨을 붙인다. 값은 분석할 때마다 `signal_analysis_histories`에 한 행씩 쌓여, 화면에 보인 값을 나중에 추적할 수 있다.
 
 **응답** 200
 
@@ -247,12 +248,9 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
         "loweredReason": null,
         "expectedOpenDate": "2026-08-31",
         "daysUntilOpen": 56,
-        "bant": {
-          "budget": "계획·추진 · 사업비 기사에 없음",
-          "authority": "전북특별자치도 정읍시 · 부서 미확인",
-          "need": "건강·체력 사업 일반 · 치유센터",
-          "timeline": "오는 8월 준공"
-        },
+        "expectedOpenText": "오는 8월 준공",
+        "budgetStage": 1,
+        "budgetAmountKrw": null,
         "chunks": {
           "budgetAmount": null,
           "budgetStage": null,
@@ -302,7 +300,9 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | items[].loweredReason | string | Y | `tier=lowered`일 때만 값 |
 | items[].expectedOpenDate | string | Y | 예상 개소일. 기사에 시기가 없으면 null |
 | items[].daysUntilOpen | number | Y | 오늘부터 예상 개소일까지 남은 날. 지났으면 음수이고 그 기사는 `watch`에 "개소일 지남"으로 둔다(5.1절) |
-| items[].bant.budget / authority / need / timeline | string | Y | 예산·기관·수요·시기 표시 문구 한 줄. 근거가 없으면 null |
+| items[].expectedOpenText | string | Y | 개소 시기의 원문 표현("오는 8월 준공") |
+| items[].budgetStage | number | Y | 예산 단계 0~3. 기사에서 읽지 못하면 null |
+| items[].budgetAmountKrw | number | Y | 기사에 적힌 사업비(원). 없으면 null |
 | items[].chunks.budgetAmount / budgetStage / need / timeline | string | Y | 원문 문장 그대로. 기사에 없으면 null |
 | items[].chunks.summary | string | N | 2문장 요약 |
 | items[].procurement.status | string | N | 조달 대조 결과(5절) |
@@ -368,12 +368,9 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
     "loweredReason": null,
     "expectedOpenDate": "2026-08-31",
     "daysUntilOpen": 56,
-    "bant": {
-      "budget": "계획·추진 · 사업비 기사에 없음",
-      "authority": "전북특별자치도 정읍시 · 부서 미확인",
-      "need": "건강·체력 사업 일반 · 치유센터",
-      "timeline": "오는 8월 준공"
-    },
+    "expectedOpenText": "오는 8월 준공",
+    "budgetStage": 1,
+    "budgetAmountKrw": null,
     "chunks": {
       "budgetAmount": null,
       "budgetStage": null,
