@@ -97,3 +97,22 @@ def delete_comment(session: Session, comment: Comment) -> None:
     """댓글 행 삭제"""
     session.delete(comment)
     return None
+
+
+def get_signal_for_update(session: Session, signal_id: UUID) -> Signal:
+    """판정용 관계와 함께 기사 잠금 조회"""
+    statement = (
+        select(Signal)
+        .where(Signal.id == signal_id)
+        .options(
+            joinedload(Signal.analysis),
+            joinedload(Signal.restore),
+            joinedload(Signal.procurement),
+            joinedload(Signal.deal).joinedload(Deal.owner),
+        )
+        .with_for_update(of=Signal)
+    )
+    signal = session.scalars(statement).unique().one_or_none()
+    if signal is None:
+        raise SignalNotFoundError()
+    return signal
