@@ -1,0 +1,333 @@
+import ast
+import io
+import re
+import tokenize
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[2]
+_DOMAINS = {"auth", "signals", "bids", "organizations", "deals", "inquiries", "admin"}
+_LAYERS = {"router", "schemas", "service", "repository", "utils", "enums", "models", "exceptions"}
+_FORBIDDEN_LAYERS = {
+    "router": {"repository", "models"},
+    "schemas": {"router", "service", "repository", "models"},
+    "service": {"router"},
+    "repository": {"router", "service"},
+    "utils": {"router", "service", "repository"},
+    "models": {"router", "service", "repository", "schemas"},
+    "enums": _LAYERS - {"enums"},
+    "exceptions": _LAYERS - {"exceptions"},
+}
+_NO_CLIENTS = {"router", "schemas", "utils", "models", "enums", "exceptions"}
+_NO_SQLALCHEMY = {"router", "schemas", "utils", "enums", "exceptions"}
+_FUNCTION_ONLY = {"router", "service", "repository", "utils"}
+_SYNC_ONLY = {"router", "service", "repository"}
+_CLOCK_CALLS = {"now", "utcnow", "today"}
+_SCHEMA_SUFFIXES = ("Request", "Out", "Data")
+_HANGUL = re.compile(r"[가-힣]")
+
+
+@dataclass(frozen=True)
+class _Module:
+    """검사 대상 파일 하나의 경로와 구문 트리"""
+
+    parts: tuple[str, ...]
+    source: str
+    tree: ast.Module
+
+    @property
+    def name(self) -> str:
+        """경로를 점으로 이은 표시 이름"""
+        return "/".join(self.parts)
+
+    @property
+    def package(self) -> str:
+        """app 바로 아래 패키지 이름"""
+        return self.parts[1] if len(self.parts) > 2 else ""
+
+    @property
+    def layer(self) -> str:
+        """도메인 패키지 안의 계층 이름"""
+        stem = self.parts[-1].removesuffix(".py")
+        return stem if self.package in _DOMAINS and stem in _LAYERS else ""
+
+
+def _module(rel_path: str, source: str) -> _Module:
+    """경로와 소스로 검사 대상 생성"""
+    return _Module(parts=tuple(rel_path.split("/")), source=source, tree=ast.parse(source))
+
+
+def _load(top: str) -> list[_Module]:
+    """최상위 폴더 아래 파이썬 파일 전부 읽기"""
+    paths = sorted((_ROOT / top).rglob("*.py"))
+    return [_module(path.relative_to(_ROOT).as_posix(), path.read_text(encoding="utf-8")) for path in paths]
+
+
+def _imported(module: _Module) -> Iterator[tuple[str, ast.alias, ast.stmt]]:
+    """import 한 대상의 전체 이름과 노드 나열"""
+    for node in ast.walk(module.tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield alias.name, alias, node
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                yield f"{node.module}.{alias.name}", alias, node
+
+
+def _functions(module: _Module) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:
+    """모듈 안의 모든 함수 정의 나열"""
+    for node in ast.walk(module.tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield node
+
+
+def _classes(module: _Module) -> Iterator[ast.ClassDef]:
+    """모듈 안의 모든 클래스 정의 나열"""
+    for node in ast.walk(module.tree):
+        if isinstance(node, ast.ClassDef):
+            yield node
+
+
+def _is_dunder(name: str) -> bool:
+    """파이썬 특수 메서드 이름 여부"""
+    return name.startswith("__") and name.endswith("__")
+
+
+def _base_names(node: ast.ClassDef) -> set[str]:
+    """클래스의 부모 이름 집합"""
+    names = set()
+    for base in node.bases:
+        target = base.value if isinstance(base, ast.Subscript) else base
+        names.add(target.attr if isinstance(target, ast.Attribute) else getattr(target, "id", ""))
+    return names
+
+
+def _layer_direction(module: _Module) -> list[str]:
+    """계층 의존 방향과 패키지 경계 위반"""
+    found = []
+    for target, _, node in _imported(module):
+        parts = target.split(".")
+        if parts[0] != "app" or len(parts) < 2:
+            continue
+        package = parts[1]
+        layers = set(parts[2:]) & _LAYERS
+        if module.package == "core" and package in _DOMAINS | {"clients"}:
+            found.append(f"{module.name}:{node.lineno} core 가 {package} 를 가져옴")
+        if module.package == "clients" and package in _DOMAINS:
+            found.append(f"{module.name}:{node.lineno} clients 가 도메인 {package} 를 가져옴")
+        if module.parts[0] == "scripts" and (package == "clients" or layers - {"service"}):
+            found.append(f"{module.name}:{node.lineno} scripts 는 service 만 부른다")
+        if module.layer and package == "clients" and module.layer in _NO_CLIENTS:
+            found.append(f"{module.name}:{node.lineno} {module.layer} 가 clients 를 가져옴")
+        if module.layer and package in _DOMAINS and layers & _FORBIDDEN_LAYERS[module.layer]:
+            found.append(f"{module.name}:{node.lineno} {module.layer} 가 {sorted(layers)} 를 가져옴")
+    return found
+
+
+def _import_style(module: _Module) -> list[str]:
+    """import 표기 규칙 위반"""
+    found = []
+    for node in ast.walk(module.tree):
+        if isinstance(node, ast.Import) and len(node.names) > 1:
+            found.append(f"{module.name}:{node.lineno} import 한 줄에 모듈 여러 개")
+        if isinstance(node, ast.ImportFrom) and node.level > 0:
+            found.append(f"{module.name}:{node.lineno} 상대 경로 import")
+    for target, alias, node in _imported(module):
+        parts = target.split(".")
+        if alias.name == "*":
+            found.append(f"{module.name}:{node.lineno} import *")
+        if parts[0] == "app" and alias.name.startswith("_"):
+            found.append(f"{module.name}:{node.lineno} 내부 이름 {alias.name} 을 가져옴")
+        if len(parts) == 3 and parts[0] == "app" and parts[2] == "repository":
+            other = parts[1]
+            if other in _DOMAINS and other != module.package and alias.asname != f"{other}_repository":
+                found.append(f"{module.name}:{node.lineno} 다른 도메인 repository 는 {other}_repository 별칭")
+    return found
+
+
+def _third_party(module: _Module) -> list[str]:
+    """외부 라이브러리 사용 위치 위반"""
+    found = []
+    for target, alias, node in _imported(module):
+        if target.split(".")[0] == "sqlalchemy" and module.layer in _NO_SQLALCHEMY:
+            found.append(f"{module.name}:{node.lineno} {module.layer} 가 sqlalchemy 를 가져옴")
+        if alias.name in {"create_engine", "sessionmaker"} and module.name != "app/clients/postgres.py":
+            found.append(f"{module.name}:{node.lineno} 엔진과 세션은 clients/postgres.py 에서만 만든다")
+        if alias.name == "HTTPException" and module.package != "core":
+            found.append(f"{module.name}:{node.lineno} HTTPException 대신 DomainError 하위 예외")
+    return found
+
+
+def _forbidden_calls(module: _Module) -> list[str]:
+    """현재 시각 조회와 커밋 호출 위반"""
+    found = []
+    for node in ast.walk(module.tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        if node.func.attr in _CLOCK_CALLS and module.name != "app/core/clock.py":
+            found.append(f"{module.name}:{node.lineno} 현재 시각은 core/clock.py 의 now_utc 로만 읽는다")
+        if node.func.attr == "commit" and module.name != "app/clients/postgres.py":
+            found.append(f"{module.name}:{node.lineno} commit 은 postgres.transaction 이 한다")
+    return found
+
+
+def _definitions(module: _Module) -> list[str]:
+    """함수와 클래스를 두는 위치 위반"""
+    found = []
+    for function in _functions(module):
+        if isinstance(function, ast.AsyncFunctionDef) and module.layer in _SYNC_ONLY:
+            found.append(f"{module.name}:{function.lineno} {module.layer} 에 async def")
+    for node in _classes(module):
+        if module.layer in _FUNCTION_ONLY and not node.name.startswith("_"):
+            found.append(f"{module.name}:{node.lineno} {module.layer} 에 공개 클래스 {node.name}")
+    return found
+
+
+def _naming(module: _Module) -> list[str]:
+    """계층별 클래스 이름과 부모 위반"""
+    found = []
+    for node in _classes(module):
+        bases = _base_names(node)
+        if module.layer == "schemas" and not node.name.endswith(_SCHEMA_SUFFIXES):
+            found.append(f"{module.name}:{node.lineno} 스키마 이름은 Request, Out, Data 로 끝낸다")
+        if module.layer == "schemas" and "BaseModel" in bases:
+            found.append(f"{module.name}:{node.lineno} BaseModel 대신 CamelModel 상속")
+        if module.layer == "exceptions" and not node.name.endswith("Error"):
+            found.append(f"{module.name}:{node.lineno} 예외 이름은 Error 로 끝낸다")
+        if module.layer == "enums" and "StrEnum" not in bases:
+            found.append(f"{module.name}:{node.lineno} 구분값은 StrEnum")
+        if module.layer == "models":
+            found.extend(_table_name(module, node))
+    return found
+
+
+def _table_name(module: _Module, node: ast.ClassDef) -> list[str]:
+    """엔티티 테이블 이름 복수형 위반"""
+    for statement in node.body:
+        if not isinstance(statement, ast.Assign) or not isinstance(statement.value, ast.Constant):
+            continue
+        if getattr(statement.targets[0], "id", "") == "__tablename__" and not str(statement.value.value).endswith("s"):
+            return [f"{module.name}:{statement.lineno} 테이블 이름은 복수형"]
+    return []
+
+
+def _docstrings(module: _Module) -> list[str]:
+    """주석과 docstring 규칙 위반"""
+    found = []
+    if ast.get_docstring(module.tree) is not None:
+        found.append(f"{module.name}:1 모듈 docstring")
+    for token in tokenize.generate_tokens(io.StringIO(module.source).readline):
+        if token.type == tokenize.COMMENT:
+            found.append(f"{module.name}:{token.start[0]} 주석 대신 한 줄 docstring")
+    for node in [*_functions(module), *_classes(module)]:
+        if _is_dunder(node.name):
+            continue
+        docstring = ast.get_docstring(node)
+        if docstring is None:
+            found.append(f"{module.name}:{node.lineno} {node.name} 에 docstring 없음")
+        elif "\n" in docstring or not 3 <= len(docstring.split()) <= 10:
+            found.append(f"{module.name}:{node.lineno} {node.name} 의 docstring 은 한 줄, 키워드 10개 이내")
+    return found
+
+
+def _type_hints(module: _Module) -> list[str]:
+    """인자와 반환값 타입 표기 누락"""
+    found = []
+    for function in _functions(module):
+        arguments = [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+        for argument in arguments:
+            if argument.annotation is None and argument.arg not in {"self", "cls"}:
+                found.append(f"{module.name}:{function.lineno} {function.name} 의 인자 {argument.arg} 에 타입 없음")
+        if function.returns is None and not _is_dunder(function.name):
+            found.append(f"{module.name}:{function.lineno} {function.name} 에 반환 타입 없음")
+    return found
+
+
+def _test_names(module: _Module) -> list[str]:
+    """테스트 위치와 한글 이름 위반"""
+    found = []
+    target = _ROOT.joinpath(*module.parts[1:-1])
+    if not target.is_dir():
+        found.append(f"{module.name} 는 대상과 같은 패키지 경로에 둔다")
+    for function in _functions(module):
+        if function.name.startswith("test_") and not _HANGUL.search(function.name):
+            found.append(f"{module.name}:{function.lineno} 테스트 이름은 한글 문장")
+    return found
+
+
+_CODE_RULES: list[Callable[[_Module], list[str]]] = [
+    _layer_direction,
+    _import_style,
+    _third_party,
+    _forbidden_calls,
+    _definitions,
+    _naming,
+    _docstrings,
+    _type_hints,
+]
+
+_BAD_SAMPLES = [
+    (_layer_direction, "app/signals/router.py", "from app.signals import repository\n"),
+    (_layer_direction, "app/signals/utils.py", "from app.clients import postgres\n"),
+    (_layer_direction, "app/core/handlers.py", "from app.signals import service\n"),
+    (_layer_direction, "app/clients/g2b.py", "from app.bids import service\n"),
+    (_layer_direction, "scripts/collect_bids.py", "from app.bids import repository\n"),
+    (_layer_direction, "app/signals/enums.py", "from app.signals import models\n"),
+    (_import_style, "app/signals/service.py", "import os, sys\n"),
+    (_import_style, "app/signals/service.py", "from . import repository\n"),
+    (_import_style, "app/signals/service.py", "from app.signals.repository import *\n"),
+    (_import_style, "app/signals/service.py", "from app.signals.utils import _key\n"),
+    (_import_style, "app/signals/service.py", "from app.bids import repository\n"),
+    (_third_party, "app/signals/service.py", "from fastapi import HTTPException\n"),
+    (_third_party, "app/signals/repository.py", "from sqlalchemy import create_engine\n"),
+    (_third_party, "app/signals/schemas.py", "from sqlalchemy import select\n"),
+    (_forbidden_calls, "app/signals/utils.py", "from datetime import datetime\nx = datetime.now()\n"),
+    (_forbidden_calls, "app/signals/models.py", "from datetime import date\nx = date.today()\n"),
+    (_forbidden_calls, "app/signals/repository.py", "def f(session: object) -> None:\n    session.commit()\n"),
+    (_definitions, "app/signals/router.py", "async def get() -> None:\n    return None\n"),
+    (_definitions, "app/signals/service.py", "class SignalService:\n    pass\n"),
+    (_naming, "app/signals/schemas.py", "class SignalDto(CamelModel):\n    pass\n"),
+    (_naming, "app/signals/schemas.py", "class SignalOut(BaseModel):\n    pass\n"),
+    (_naming, "app/signals/exceptions.py", "class SignalNotFound(DomainError):\n    pass\n"),
+    (_naming, "app/signals/enums.py", "class Tier(Enum):\n    NOW = 'now'\n"),
+    (_naming, "app/signals/models.py", "class Signal(Base):\n    __tablename__ = 'signal'\n"),
+    (_docstrings, "app/signals/utils.py", '"""모듈 설명"""\n'),
+    (_docstrings, "app/signals/utils.py", "x = 1  # 설명\n"),
+    (_docstrings, "app/signals/utils.py", "def f() -> int:\n    return 1\n"),
+    (_docstrings, "app/signals/utils.py", 'def f() -> int:\n    """설명\n\n    Args: 없음\n    """\n    return 1\n'),
+    (_type_hints, "app/signals/utils.py", "def f(x) -> int:\n    return 1\n"),
+    (_type_hints, "app/signals/utils.py", "def f(x: int):\n    return 1\n"),
+    (_test_names, "tests/app/signals/test_utils.py", "def test_tier_now() -> None:\n    pass\n"),
+    (_test_names, "tests/nowhere/test_utils.py", "def test_단계_판정() -> None:\n    pass\n"),
+]
+
+
+@pytest.mark.parametrize("rule", _CODE_RULES, ids=lambda rule: rule.__name__)
+def test_앱_코드는_컨벤션과_계층_규칙을_지킨다(rule: Callable[[_Module], list[str]]):
+    modules = [*_load("app"), *_load("scripts"), *_load("lambdas")]
+
+    violations = [violation for module in modules for violation in rule(module)]
+
+    assert len(modules) > 0
+    assert violations == []
+
+
+def test_테스트는_대상과_같은_경로에_두고_이름을_한글로_쓴다():
+    modules = [module for module in _load("tests") if module.parts[-1].startswith("test_")]
+
+    violations = [violation for module in modules for violation in _test_names(module)]
+
+    assert len(modules) > 0
+    assert violations == []
+
+
+@pytest.mark.parametrize("rule,rel_path,source", _BAD_SAMPLES, ids=lambda value: getattr(value, "__name__", None))
+def test_규칙은_위반한_코드를_잡아낸다(rule: Callable[[_Module], list[str]], rel_path: str, source: str):
+    module = _module(rel_path, source)
+
+    violations = rule(module)
+
+    assert violations != []
