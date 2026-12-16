@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Cookie, Depends, Response
+from fastapi import APIRouter, Cookie, Depends, Response, status
 
 from app import deps
 from app.auth import service, utils
@@ -47,3 +47,11 @@ def refresh(
     token, new_refresh_token = service.refresh(refresh_token)
     _set_refresh_cookie(response, new_refresh_token)
     return ApiResponse(trace_id=trace_id, data=token)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(deps.verify_origin)])
+def logout(response: Response, refresh_token: str | None = Cookie(default=None)) -> None:
+    """Refresh 폐기와 쿠키 삭제"""
+    service.logout(refresh_token)
+    response.delete_cookie(REFRESH_COOKIE_NAME, path=REFRESH_COOKIE_PATH, httponly=True, secure=True, samesite="strict")
+    return None
