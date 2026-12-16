@@ -4,6 +4,8 @@ from fastapi import HTTPException
 class DomainError(HTTPException):
     """도메인 예외 베이스 상태코드 code message"""
 
+    keeps_changes = False
+
     def __init__(self, status_code: int, code: str, message: str, details: dict[str, str] | None = None):
         super().__init__(status_code=status_code, detail=message)
         self.code = code

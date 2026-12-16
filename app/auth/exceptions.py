@@ -17,6 +17,8 @@ class InvalidCredentialsError(DomainError):
 class AccountNotAllowedError(DomainError):
     """접근 허용 판정 탈락 계정, 403"""
 
+    keeps_changes = True
+
     def __init__(self):
         super().__init__(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -50,6 +52,8 @@ class LoginIdTakenError(DomainError):
 
 class RefreshTokenInvalidError(DomainError):
     """Refresh 토큰 없음 만료 폐기 재사용, 401"""
+
+    keeps_changes = True
 
     def __init__(self):
         super().__init__(

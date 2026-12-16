@@ -1,14 +1,27 @@
+from collections.abc import Iterator
+from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Header, Request
+from fastapi import Depends, Header, Request
+from sqlalchemy.orm import Session
 
 from app.auth import utils
 from app.auth.exceptions import OriginNotAllowedError
+from app.clients import postgres
 from app.core.config import get_settings
 from app.core.exceptions import TokenExpiredError, UnauthorizedError
 
 _BEARER_PREFIX = "Bearer "
+
+
+def get_session() -> Iterator[Session]:
+    """요청 하나에 트랜잭션 하나인 세션"""
+    with postgres.transaction() as session:
+        yield session
+
+
+DbSession = Annotated[Session, Depends(get_session, scope="function")]
 
 
 def get_trace_id(request: Request) -> str:
