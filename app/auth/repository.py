@@ -70,3 +70,14 @@ def revoke_refresh_tokens(session: Session, user_id: UUID, revoked_at: datetime)
     )
     session.execute(statement)
     return None
+
+
+def revoke_refresh_token(session: Session, token_hash: str, revoked_at: datetime) -> None:
+    """해시가 같은 살아 있는 Refresh 토큰 폐기"""
+    statement = (
+        update(RefreshToken)
+        .where(RefreshToken.token_hash == token_hash, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=revoked_at)
+    )
+    session.execute(statement)
+    return None
