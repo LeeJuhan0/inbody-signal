@@ -68,3 +68,14 @@ class OriginNotAllowedError(DomainError):
             code="FORBIDDEN",
             message="허용되지 않은 요청입니다.",
         )
+
+
+class LoginIdNotFoundError(DomainError):
+    """없는 로그인 아이디, 404"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="USER_NOT_FOUND",
+            message="없는 아이디입니다.",
+        )
