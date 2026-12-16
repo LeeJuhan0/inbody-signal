@@ -18,13 +18,15 @@ from app.organizations.enums import DepartmentSource
 from app.organizations.models import OrganizationDepartment
 from app.signals import repository, utils
 from app.signals.enums import LoweredReason, Tier
-from app.signals.exceptions import SignalNotRestorableError
+from app.signals.exceptions import OrganizationNotIdentifiedError, SignalNotRestorableError
 from app.signals.models import Comment, Signal, SignalMark, TierJudgment
 from app.signals.schemas import (
     ChunksOut,
     CommentOut,
     CommentRequest,
     DepartmentOut,
+    DepartmentRequest,
+    DepartmentUpdateOut,
     FeedData,
     MarksOut,
     PriceRangeOut,
@@ -145,6 +147,22 @@ def restore_signal(session: Session, user_id: UUID, signal_id: UUID) -> RestoreO
     return RestoreOut(
         signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
     )
+
+
+
+def update_department(
+    session: Session, user_id: UUID, signal_id: UUID, request: DepartmentRequest
+) -> DepartmentUpdateOut:
+    """담당자가 확인한 부서를 기관과 시설 유형에 저장"""
+    signal = repository.get_signal_for_update(session, signal_id)
+    if signal.analysis is None or signal.analysis.organization_id is None:
+        raise OrganizationNotIdentifiedError()
+
+    facility_type = signal.analysis.facility_type or organizations_utils.COMMON_FACILITY_TYPE
+    department = organizations_repository.save_user_department(
+        session, signal.analysis.organization_id, facility_type, request.name, request.phone, user_id
+    )
+    return DepartmentUpdateOut(signal_id=signal.id, department=_department_out(signal, [department], {}))
 
 
 def _comment_out(comment: Comment, author_name: str, user_id: UUID) -> CommentOut:
