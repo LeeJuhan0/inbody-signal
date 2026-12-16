@@ -1,4 +1,6 @@
-from pydantic import BaseModel, ConfigDict
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, PlainSerializer
 from pydantic.alias_generators import to_camel
 
 
@@ -6,6 +8,30 @@ class CamelModel(BaseModel):
     """camelCase JSON 키 변환 공통 베이스"""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+
+def _camel_value(value: StrEnum) -> str:
+    """enum 저장값을 camelCase 응답 값으로"""
+    return to_camel(value.value)
+
+
+CamelValue = PlainSerializer(_camel_value, return_type=str)
+
+
+class PageOut(CamelModel):
+    """오프셋 페이지 정보"""
+
+    page: int
+    size: int
+    total_items: int
+    total_pages: int
+
+
+class ListData[T](CamelModel):
+    """목록 응답 data 항목과 페이지"""
+
+    items: list[T]
+    page: PageOut
 
 
 class ApiResponse[T](CamelModel):
