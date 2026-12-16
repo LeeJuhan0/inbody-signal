@@ -1,8 +1,15 @@
 import secrets
 from functools import lru_cache
+from uuid import UUID
 
 from app.auth import repository, utils
-from app.auth.exceptions import AccountNotAllowedError, InvalidCredentialsError
+from app.auth.enums import UserRole
+from app.auth.exceptions import (
+    AccountInputError,
+    AccountNotAllowedError,
+    InvalidCredentialsError,
+    LoginIdTakenError,
+)
 from app.auth.schemas import LoginRequest, TokenOut
 from app.clients import postgres
 from app.core import clock, ids
@@ -38,3 +45,20 @@ def login(request: LoginRequest) -> tuple[TokenOut, str]:
         )
         expires_in = int(utils.ACCESS_TOKEN_TTL.total_seconds())
         return TokenOut(access_token=access_token, expires_in=expires_in), refresh_token
+
+
+def create_account(login_id: str, name: str, password: str, is_admin: bool) -> UUID:
+    """운영자가 만드는 사용자와 비밀번호 로그인 수단"""
+    invalid_field = utils.invalid_account_field(login_id, name, password)
+    if invalid_field is not None:
+        raise AccountInputError(invalid_field)
+
+    password_hash = utils.hash_password(password)
+    role = UserRole.ADMIN if is_admin else UserRole.MEMBER
+    with postgres.transaction() as session:
+        if repository.find_password_identity(session, login_id) is not None:
+            raise LoginIdTakenError()
+
+        user = repository.save_user(session, name, role)
+        repository.save_password_identity(session, user.id, login_id, password_hash)
+        return user.id
