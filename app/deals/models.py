@@ -2,8 +2,9 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Uuid
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.auth.models import User
 from app.core import ids
 from app.core.orm import Base, enum_type
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
@@ -24,6 +25,8 @@ class Deal(Base):
     contact_name: Mapped[str | None] = mapped_column(String(50))
     contact_email: Mapped[str | None] = mapped_column(String(255))
     contact_phone: Mapped[str | None] = mapped_column(String(30))
+
+    owner: Mapped[User] = relationship(lazy="raise")
 
 
 class DealStageHistory(Base):
