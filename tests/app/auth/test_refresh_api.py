@@ -11,7 +11,7 @@ from app.auth.models import RefreshToken, User
 from app.clients import postgres
 from app.core import clock
 from app.core.config import get_settings
-from tests.app.auth.conftest import TEST_PASSWORD
+from tests.app.conftest import TEST_PASSWORD
 
 _URL = "/api/auth/token/refresh"
 _REFRESH_TOKEN_INVALID = {"code": "REFRESH_TOKEN_INVALID", "message": "다시 로그인해 주세요.", "details": None}

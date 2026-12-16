@@ -9,7 +9,7 @@ from app.auth import utils
 from app.auth.models import RefreshToken
 from app.clients import postgres
 from app.core.config import get_settings
-from tests.app.auth.conftest import TEST_PASSWORD
+from tests.app.conftest import TEST_PASSWORD
 
 _INVALID_CREDENTIALS = {
     "code": "INVALID_CREDENTIALS",

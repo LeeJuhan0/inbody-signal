@@ -8,6 +8,8 @@ from app.auth import utils
 from app.auth.enums import IdentityProvider
 from app.auth.models import User, UserIdentity
 from app.clients import postgres
+from app.core import clock, ids
+from app.core.config import get_settings
 from app.main import create_app
 
 TEST_PASSWORD = "correct-horse-battery"
@@ -40,3 +42,10 @@ def make_user() -> Callable[..., UUID]:
             return user.id
 
     return _make
+
+
+@pytest.fixture
+def auth_headers(make_user: Callable[..., UUID]) -> dict[str, str]:
+    """방금 만든 사용자의 Access 토큰 헤더"""
+    token = utils.issue_access_token(make_user(), ids.new_id(), clock.now_utc(), get_settings().jwt_private_key, "test")
+    return {"Authorization": f"Bearer {token}"}

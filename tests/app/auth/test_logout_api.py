@@ -4,7 +4,7 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.app.auth.conftest import TEST_PASSWORD
+from tests.app.conftest import TEST_PASSWORD
 
 _URL = "/api/auth/logout"
 _REFRESH_URL = "/api/auth/token/refresh"

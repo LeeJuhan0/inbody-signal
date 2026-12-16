@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     jwt_public_key: str
     jwt_key_id: str
     allowed_origins: str
+    now_window_months: int = 6
 
 
 @lru_cache

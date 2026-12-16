@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request, Response
 from app.auth import router as auth_router
 from app.core import handlers, ids
 from app.core.schemas import CamelModel
+from app.signals import router as signals_router
 
 _TRACE_HEADER = "X-Trace-Id"
 _TRACE_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="InBody Signal")
     handlers.register(app)
     app.include_router(auth_router.router)
+    app.include_router(signals_router.router)
 
     @app.middleware("http")
     async def _attach_trace_id(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
