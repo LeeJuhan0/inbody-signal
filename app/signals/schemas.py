@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import StringConstraints
 
 from app.bids.enums import ProcurementStatus
-from app.core.schemas import CamelModel, CamelValue, ListData
+from app.core.schemas import CamelModel, CamelValue, ListData, UserRefOut
 from app.signals.enums import LoweredReason, Tier, TopicType
 
 
@@ -53,13 +53,6 @@ class PriceRangeOut(CamelModel):
     min_krw: int
     max_krw: int
     case_count: int
-
-
-class UserRefOut(CamelModel):
-    """담당자나 작성자를 가리키는 사용자"""
-
-    user_id: UUID
-    name: str
 
 
 class MarksOut(CamelModel):

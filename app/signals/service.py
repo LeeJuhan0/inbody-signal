@@ -11,7 +11,7 @@ from app.bids.models import BidNotice
 from app.core import clock
 from app.core.config import get_settings
 from app.core.exceptions import ForbiddenError
-from app.core.schemas import ListData, PageOut
+from app.core.schemas import ListData, PageOut, UserRefOut
 from app.organizations import repository as organizations_repository
 from app.organizations import utils as organizations_utils
 from app.organizations.enums import DepartmentSource
@@ -26,7 +26,6 @@ from app.signals.schemas import (
     DepartmentOut,
     FeedData,
     MarksOut,
-    UserRefOut,
     PriceRangeOut,
     ProcurementOut,
     SignalCardOut,

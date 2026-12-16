@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request, Response
 from app.auth import router as auth_router
 from app.core import handlers, ids
 from app.core.schemas import CamelModel
+from app.deals import router as deals_router
 from app.signals import router as signals_router
 
 _TRACE_HEADER = "X-Trace-Id"
@@ -32,6 +33,7 @@ def create_app() -> FastAPI:
     handlers.register(app)
     app.include_router(auth_router.router)
     app.include_router(signals_router.router)
+    app.include_router(deals_router.router)
 
     @app.middleware("http")
     async def _attach_trace_id(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:

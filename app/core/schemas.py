@@ -1,4 +1,5 @@
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer
 from pydantic.alias_generators import to_camel
@@ -16,6 +17,13 @@ def _camel_value(value: StrEnum) -> str:
 
 
 CamelValue = PlainSerializer(_camel_value, return_type=str)
+
+
+class UserRefOut(CamelModel):
+    """담당자나 작성자를 가리키는 사용자"""
+
+    user_id: UUID
+    name: str
 
 
 class PageOut(CamelModel):
@@ -46,7 +54,7 @@ class ErrorOut(CamelModel):
 
     code: str
     message: str
-    details: dict[str, str] | None = None
+    details: dict[str, object] | None = None
 
 
 class ErrorResponse(CamelModel):
