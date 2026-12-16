@@ -1,4 +1,6 @@
+import importlib
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import create_engine
@@ -7,6 +9,9 @@ from app.core.config import get_settings
 from app.core.orm import Base
 
 fileConfig(context.config.config_file_name)
+
+for _models_path in sorted(Path("app").glob("*/models.py")):
+    importlib.import_module(f"app.{_models_path.parent.name}.models")
 
 
 def run_migrations() -> None:
