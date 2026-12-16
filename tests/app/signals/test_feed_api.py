@@ -85,7 +85,15 @@ def test_카드에_판정과_원문_문장과_내_표시가_담긴다(
                 "timeline": None,
                 "summary": "시장이 현장을 점검했다.",
             },
-            "procurement": {"status": "notFound", "firstNoticeDate": None, "noticeTitle": None, "orgNoticeCount": 0},
+            "procurement": {
+                "status": "notFound",
+                "firstNoticeDate": None,
+                "noticeTitle": None,
+                "noticeUrl": None,
+                "orgNoticeCount": 0,
+            },
+            "department": {"name": None, "source": "unknown", "evidence": None, "phone": None, "sourceUrl": None},
+            "priceRange": None,
             "owner": None,
             "commentCount": 2,
             "myMarks": {"liked": False, "saved": True},
@@ -104,12 +112,11 @@ def test_이미_발주된_기사는_내려간_탭에_사유와_공고가_함께_
     assert item["tier"] == "lowered"
     assert item["loweredReason"] == "alreadyOrdered"
     assert item["tierReason"] == "이미 발주됨: 공고 2026-05-02"
-    assert item["procurement"] == {
-        "status": "alreadyOrdered",
-        "firstNoticeDate": "2026-05-02",
-        "noticeTitle": "체성분분석기 구매",
-        "orgNoticeCount": 3,
-    }
+    assert item["procurement"]["status"] == "alreadyOrdered"
+    assert item["procurement"]["firstNoticeDate"] == "2026-05-02"
+    assert item["procurement"]["noticeTitle"] == "체성분분석기 구매"
+    assert item["procurement"]["noticeUrl"].startswith("https://g2b.example.com/R26BK")
+    assert item["procurement"]["orgNoticeCount"] == 3
 
 
 def test_담당자가_있는_기사는_지켜보기_탭에_담당자와_함께_온다(

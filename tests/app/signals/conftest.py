@@ -29,6 +29,8 @@ def make_signal() -> Callable[..., UUID]:
         comment_author_ids: tuple[UUID, ...] = (),
         saved_by_id: UUID | None = None,
         chunks: dict[str, str] | None = None,
+        organization_id: UUID | None = None,
+        article_dept_name: str | None = None,
     ) -> UUID:
         """기사와 딸린 행 저장"""
         today = clock.today_kst()
@@ -53,11 +55,21 @@ def make_signal() -> Callable[..., UUID]:
                     facility_type=facility_type,
                     topic_type=topic_type,
                     expected_open_date=open_date,
+                    organization_id=organization_id,
+                    dept_name=article_dept_name,
+                    dept_evidence="산림과가 사업을 맡는다." if article_dept_name else None,
                 )
             )
             if ordered_notice_title is not None:
                 notice_no = f"R26BK{signal_id.hex[-10:]}"
-                session.add(BidNotice(bid_notice_no=notice_no, notice_date=date(2026, 5, 2), title=ordered_notice_title))
+                session.add(
+                    BidNotice(
+                        bid_notice_no=notice_no,
+                        notice_date=date(2026, 5, 2),
+                        title=ordered_notice_title,
+                        notice_url=f"https://g2b.example.com/{notice_no}",
+                    )
+                )
                 session.flush()
                 session.add(
                     SignalProcurement(
