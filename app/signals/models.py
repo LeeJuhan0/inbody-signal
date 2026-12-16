@@ -94,6 +94,28 @@ class SignalAnalysis(Base):
     dept_evidence: Mapped[str | None] = mapped_column(Text)
 
 
+class SignalAnalysisHistory(Base):
+    """분석할 때마다 한 행씩 쌓는 값 이력"""
+
+    __tablename__ = "signal_analysis_histories"
+    __table_args__ = (Index("ix_signal_analysis_histories_signal_id_created_at", "signal_id", "created_at"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=ids.new_id)
+    signal_id: Mapped[UUID] = mapped_column(ForeignKey("signals.id"))
+    org_name: Mapped[str | None] = mapped_column(String(100))
+    organization_id: Mapped[UUID | None] = mapped_column(ForeignKey("organizations.id"))
+    facility_type: Mapped[str | None] = mapped_column(String(30))
+    topic_type: Mapped[TopicType | None] = mapped_column(enum_type(TopicType, "topic_type"))
+    evidence_sentence: Mapped[str | None] = mapped_column(Text)
+    keywords: Mapped[list[str] | None] = mapped_column(JSONB)
+    expected_open_text: Mapped[str | None] = mapped_column(String(100))
+    expected_open_date: Mapped[date | None]
+    budget_stage: Mapped[int | None]
+    budget_amount_krw: Mapped[int | None] = mapped_column(BigInteger)
+    dept_name: Mapped[str | None] = mapped_column(String(100))
+    dept_evidence: Mapped[str | None] = mapped_column(Text)
+
+
 class SignalRestore(Base):
     """무관으로 내려간 기사를 되돌린 기록"""
 

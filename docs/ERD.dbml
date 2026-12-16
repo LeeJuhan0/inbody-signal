@@ -215,7 +215,31 @@ Table signal_analyses {
     expected_open_date
     organization_id
   }
-  Note: '모델이 원문에서 읽은 값'
+  Note: '모델이 원문에서 읽은 값. 가장 최근 분석 한 건이고 이력은 signal_analysis_histories 에 쌓는다'
+}
+
+Table signal_analysis_histories {
+  id uuid [pk, note: '기본키 시간순 UUID v7']
+  signal_id uuid [not null, ref: > signals.id, note: '분석한 기사']
+  org_name varchar(100) [note: '수요 기관 이름 원문 표기']
+  organization_id uuid [ref: > organizations.id, note: '별칭으로 찾은 기관']
+  facility_type varchar(30) [note: '시설 유형 원문 추출']
+  topic_type topic_type [note: '주제 유형 판정 규칙 입력']
+  evidence_sentence text [note: '판단 근거 원문 문장']
+  keywords jsonb [note: '핵심 키워드 배열']
+  expected_open_text varchar(100) [note: '개소 시기 원문 표현']
+  expected_open_date date [note: '예상 개소일 단계 판정 기준']
+  budget_stage integer [note: '예산 단계 0~3']
+  budget_amount_krw bigint [note: '기사에 적힌 사업비 원']
+  dept_name varchar(100) [note: '담당 부서 기사 추출']
+  dept_evidence text [note: '담당 부서 근거 문장']
+  created_at timestamptz [not null, note: '분석 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    (signal_id, created_at)
+  }
+  Note: '분석할 때마다 한 행을 쌓고 고치지 않는다. 화면에 보인 값을 나중에 추적한다'
 }
 
 Table signal_procurements {
