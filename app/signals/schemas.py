@@ -81,6 +81,9 @@ class SignalCardOut(CamelModel):
     tier_reason: str
     lowered_reason: Annotated[LoweredReason, CamelValue] | None
     expected_open_date: date | None
+    expected_open_text: str | None
+    budget_stage: int | None
+    budget_amount_krw: int | None
     days_until_open: int | None
     chunks: ChunksOut
     procurement: ProcurementOut
