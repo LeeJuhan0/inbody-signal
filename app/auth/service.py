@@ -70,6 +70,16 @@ def refresh(refresh_token: str | None) -> tuple[TokenOut, str]:
     raise RefreshTokenInvalidError()
 
 
+def logout(refresh_token: str | None) -> None:
+    """Refresh 토큰 폐기, 없어도 성공"""
+    if refresh_token is None:
+        return None
+
+    with postgres.transaction() as session:
+        repository.revoke_refresh_token(session, utils.hash_refresh_token(refresh_token), clock.now_utc())
+    return None
+
+
 def _issue_tokens(session: Session, user_id: UUID, now: datetime) -> tuple[TokenOut, str, RefreshToken]:
     """Access 발급과 새 Refresh 저장"""
     settings = get_settings()
