@@ -694,6 +694,18 @@ files = [
 ]
 
 [[package]]
+name = "pgvector"
+version = "0.5.1"
+description = "pgvector support for Python"
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+files = [
+    {file = "pgvector-0.5.1-py3-none-any.whl", hash = "sha256:ec5bcd5ffaefe6ecb2dcc9564ca921d284564b969183bc837a144604773af8ea"},
+    {file = "pgvector-0.5.1.tar.gz", hash = "sha256:94998a54b801b1075d623b8fa677fcb8210a7977b88f8e2203ab115c155af2e4"},
+]
+
+[[package]]
 name = "pluggy"
 version = "1.7.0"
 description = "plugin and hook calling mechanisms for python"
@@ -1296,4 +1308,4 @@ standard = ["httptools (>=0.8.0)", "python-dotenv (>=0.13)", "pyyaml (>=5.1)", "
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.14,<4.0"
-content-hash = "e03c429678d3ef3d37d382721575c7c884b0a2a70e880159a5ca9b4312a68b07"
+content-hash = "2441c552d2183996d15f399811d95d1681a99c3cc7704053a1bceb376269bf01"
