@@ -3,6 +3,7 @@ import getpass
 import sys
 
 from app.auth import service
+from app.clients import postgres
 
 
 def main() -> None:
@@ -11,7 +12,8 @@ def main() -> None:
     parser.add_argument("login_id", help="로그인 아이디")
     arguments = parser.parse_args()
     password = getpass.getpass("새 비밀번호 (8~128자): ")
-    service.reset_password(arguments.login_id, password)
+    with postgres.transaction() as session:
+        service.reset_password(session, arguments.login_id, password)
     sys.stdout.write("비밀번호를 바꿨습니다. 다시 로그인해야 합니다.\n")
     return None
 

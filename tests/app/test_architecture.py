@@ -118,8 +118,11 @@ def _layer_direction(module: _Module) -> list[str]:
             found.append(f"{module.name}:{node.lineno} core 가 {package} 를 가져옴")
         if module.package == "clients" and package in _DOMAINS:
             found.append(f"{module.name}:{node.lineno} clients 가 도메인 {package} 를 가져옴")
-        if module.parts[0] == "scripts" and (package == "clients" or layers - {"service"}):
-            found.append(f"{module.name}:{node.lineno} scripts 는 service 만 부른다")
+        is_postgres = parts[1:3] == ["clients", "postgres"]
+        if module.parts[0] == "scripts" and ((package == "clients" and not is_postgres) or layers - {"service"}):
+            found.append(f"{module.name}:{node.lineno} scripts 는 service 와 postgres.transaction 만 부른다")
+        if module.layer == "service" and is_postgres:
+            found.append(f"{module.name}:{node.lineno} service 는 트랜잭션을 열지 않고 세션을 인자로 받는다")
         if module.layer and package == "clients" and module.layer in _NO_CLIENTS:
             found.append(f"{module.name}:{node.lineno} {module.layer} 가 clients 를 가져옴")
         if module.layer and package in _DOMAINS and layers & _FORBIDDEN_LAYERS[module.layer]:
@@ -275,6 +278,8 @@ _BAD_SAMPLES = [
     (_layer_direction, "app/core/handlers.py", "from app.signals import service\n"),
     (_layer_direction, "app/clients/g2b.py", "from app.bids import service\n"),
     (_layer_direction, "scripts/collect_bids.py", "from app.bids import repository\n"),
+    (_layer_direction, "scripts/collect_bids.py", "from app.clients import g2b\n"),
+    (_layer_direction, "app/signals/service.py", "from app.clients import postgres\n"),
     (_layer_direction, "app/signals/enums.py", "from app.signals import models\n"),
     (_import_style, "app/signals/service.py", "import os, sys\n"),
     (_import_style, "app/signals/service.py", "from . import repository\n"),

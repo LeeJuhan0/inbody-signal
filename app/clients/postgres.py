@@ -6,6 +6,7 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
+from app.core.exceptions import DomainError
 
 
 @lru_cache
@@ -27,11 +28,23 @@ def transaction() -> Iterator[Session]:
     try:
         yield session
         session.commit()
+    except DomainError as error:
+        _finish(session, error.keeps_changes)
+        raise
     except Exception:
         session.rollback()
         raise
     finally:
         session.close()
+
+
+def _finish(session: Session, keeps_changes: bool) -> None:
+    """도메인 예외 뒤 커밋 또는 롤백"""
+    if keeps_changes:
+        session.commit()
+        return None
+    session.rollback()
+    return None
 
 
 def reset() -> None:
