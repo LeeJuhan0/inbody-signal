@@ -1,6 +1,9 @@
 import secrets
+from datetime import datetime
 from functools import lru_cache
 from uuid import UUID
+
+from sqlalchemy.orm import Session
 
 from app.auth import repository, utils
 from app.auth.enums import UserRole
@@ -9,7 +12,9 @@ from app.auth.exceptions import (
     AccountNotAllowedError,
     InvalidCredentialsError,
     LoginIdTakenError,
+    RefreshTokenInvalidError,
 )
+from app.auth.models import RefreshToken
 from app.auth.schemas import LoginRequest, TokenOut
 from app.clients import postgres
 from app.core import clock, ids
@@ -24,7 +29,6 @@ def _dummy_password_hash() -> str:
 
 def login(request: LoginRequest) -> tuple[TokenOut, str]:
     """아이디 비밀번호 검증 토큰 발급"""
-    settings = get_settings()
     with postgres.transaction() as session:
         identity = repository.find_password_identity(session, request.login_id)
         password_hash = identity.password_hash if identity and identity.password_hash else _dummy_password_hash()
@@ -35,16 +39,47 @@ def login(request: LoginRequest) -> tuple[TokenOut, str]:
         if not utils.is_access_allowed(user.is_active):
             raise AccountNotAllowedError()
 
-        now = clock.now_utc()
-        refresh_token = secrets.token_urlsafe(48)
-        repository.save_refresh_token(
-            session, user.id, utils.hash_refresh_token(refresh_token), now + utils.REFRESH_TOKEN_TTL
-        )
-        access_token = utils.issue_access_token(
-            user.id, ids.new_id(), now, settings.jwt_private_key, settings.jwt_key_id
-        )
-        expires_in = int(utils.ACCESS_TOKEN_TTL.total_seconds())
-        return TokenOut(access_token=access_token, expires_in=expires_in), refresh_token
+        token, refresh_token, _ = _issue_tokens(session, user.id, clock.now_utc())
+        return token, refresh_token
+
+
+def refresh(refresh_token: str | None) -> tuple[TokenOut, str]:
+    """Refresh 토큰 교체와 Access 재발급"""
+    if refresh_token is None:
+        raise RefreshTokenInvalidError()
+
+    now = clock.now_utc()
+    with postgres.transaction() as session:
+        saved = repository.find_refresh_token_for_update(session, utils.hash_refresh_token(refresh_token))
+        if saved is None or saved.expires_at <= now:
+            raise RefreshTokenInvalidError()
+
+        user = repository.get_user(session, saved.user_id)
+        is_reused = saved.replaced_by_id is not None
+        is_allowed = utils.is_access_allowed(user.is_active)
+        is_usable = saved.revoked_at is None and is_allowed
+        if is_reused or not is_allowed:
+            repository.revoke_refresh_tokens(session, user.id, now)
+        if is_usable:
+            token, new_refresh_token, new_saved = _issue_tokens(session, user.id, now)
+            repository.replace_refresh_token(session, saved, new_saved.id, now)
+            return token, new_refresh_token
+
+    if not is_allowed and not is_reused:
+        raise AccountNotAllowedError()
+    raise RefreshTokenInvalidError()
+
+
+def _issue_tokens(session: Session, user_id: UUID, now: datetime) -> tuple[TokenOut, str, RefreshToken]:
+    """Access 발급과 새 Refresh 저장"""
+    settings = get_settings()
+    refresh_token = secrets.token_urlsafe(48)
+    saved = repository.save_refresh_token(
+        session, user_id, utils.hash_refresh_token(refresh_token), now + utils.REFRESH_TOKEN_TTL
+    )
+    access_token = utils.issue_access_token(user_id, ids.new_id(), now, settings.jwt_private_key, settings.jwt_key_id)
+    expires_in = int(utils.ACCESS_TOKEN_TTL.total_seconds())
+    return TokenOut(access_token=access_token, expires_in=expires_in), refresh_token, saved
 
 
 def create_account(login_id: str, name: str, password: str, is_admin: bool) -> UUID:
