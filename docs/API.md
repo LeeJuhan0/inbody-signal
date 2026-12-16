@@ -61,7 +61,7 @@ Content-Type: application/json
 4. 접근 허용 판정은 서버의 한 곳(단일 함수·모듈)에서 한다. 지금은 사용자의 사용 여부(`users.is_active`)를 보고, ERP 연동 뒤에는 그 자리에서 ERP 내부 API로 재직 여부·부서를 조회한다. 판정은 로그인(4.1)과 재발급(4.23) 때 부른다.
 5. 로그인 상태는 JWT다. 서명용 개인키와 검증용 공개키를 모두 AWS SSM Parameter Store에 둔다.
 6. 알고리즘은 RS256(비대칭), 헤더에 `kid`. 이유: 공개키만 받은 다른 내부 시스템(ERP 등)이 토큰을 직접 검증할 수 있다.
-7. SSM 경로는 `/inbody-signal/{env}/jwt/private-key`(SecureString, 서버만 읽기 권한)와 `/inbody-signal/{env}/jwt/public-key`(String)다. 서버는 기동 시 읽어 메모리에 두고 주기적으로 다시 읽는다. 키 값은 저장소·로그·문서에 적지 않는다. 이유: 개인키를 읽는 주체를 서버 하나로 좁히고 배포 없이 키를 바꿀 수 있다.
+7. SSM 경로는 `/inbody-signal/{env}/jwt/private-key`(SecureString, 서버만 읽기 권한)와 `/inbody-signal/{env}/jwt/public-key`(String)다. 서버의 시작 스크립트가 SSM에서 읽어 환경변수(`JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`, `JWT_KEY_ID`)로 넘기고, 앱은 환경변수만 읽는다. 키를 바꾸면 서버를 다시 띄운다. 키 값은 저장소·로그·문서에 적지 않는다. 이유: 개인키를 읽는 주체를 서버 하나로 좁히고, 앱 코드가 SSM을 몰라도 된다.
 8. Access는 15분, Refresh는 14일이다. Access는 `Authorization: Bearer {accessToken}` 헤더로 보내고 브라우저 메모리에만 둔다(localStorage 금지). Refresh는 HttpOnly·Secure·SameSite=Strict 쿠키(경로 `/api/auth`)로 두고, 재발급 때마다 교체하며 서버 DB에는 해시로 저장한다. 이유: Access가 새어도 15분 안에 못 쓰게 되고, Refresh는 스크립트가 읽지 못하며 훔친 토큰의 재사용을 감지할 수 있다.
 9. claims는 `sub`(내부 userId), `iat`, `exp`, `jti`이고 `kid`는 헤더에 둔다. 사번·부서·이메일은 토큰에 넣지 않는다. 이유: 개인정보이고 ERP 연동 뒤 값이 바뀐다.
 10. 즉시 차단은 Refresh를 DB에서 폐기하는 것으로 한다(Access는 15분 안에 만료). ERP에서 재직 종료가 오면 그 사용자의 Refresh를 모두 폐기한다(4.24). 이유: 요청마다 서버 상태를 조회하지 않고도 15분 안에 접근이 끊긴다.

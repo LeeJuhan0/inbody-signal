@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 
+from app.auth import router as auth_router
 from app.core import handlers, ids
 from app.core.schemas import CamelModel
 
@@ -28,6 +29,7 @@ def create_app() -> FastAPI:
     """앱 조립 미들웨어 예외 핸들러"""
     app = FastAPI(title="InBody Signal")
     handlers.register(app)
+    app.include_router(auth_router.router)
 
     @app.middleware("http")
     async def _attach_trace_id(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
