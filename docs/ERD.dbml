@@ -1,0 +1,446 @@
+// InBody Signal ERD (초안, 2026-12-16)
+// 기준: docs/API.md, docs/PRD.md, schema.sql. 테이블 이름은 복수형(코드 컨벤션).
+// tier(지금 연락/지켜보기/내려간 것)는 저장하지 않는다. Signal 엔티티의 계산 메서드가 오늘 날짜를 받아 낸다.
+// 원문에서 읽은 값 / 시스템이 계산한 값 / 담당자가 적은 값은 컬럼을 나눈다(코드 아키텍처 데이터 규칙 4).
+
+Project inbody_signal {
+  database_type: 'PostgreSQL'
+}
+
+Enum user_role {
+  member
+  admin
+}
+Enum identity_provider {
+  google
+  erp
+}
+Enum topic_type {
+  planning
+  opening
+  operating
+  other
+}
+Enum analysis_status {
+  analyzing
+  done
+  failed
+}
+Enum department_source {
+  past_notice
+  user_input
+}
+Enum procurement_status {
+  already_ordered
+  notice_posted
+  other_notice_same_org
+  not_found
+}
+Enum tier {
+  now
+  watch
+  lowered
+}
+Enum lowered_reason {
+  irrelevant
+  already_ordered
+  post_opening
+}
+Enum bid_timing {
+  before_published
+  after_published
+}
+Enum deal_stage {
+  assigned
+  contacted
+  meeting
+  quoted
+  awaiting_order
+  closed
+}
+Enum org_purchased {
+  yes
+  no
+  unknown
+}
+Enum purchase_route {
+  bid
+  private_contract
+  mall
+  none
+  unknown
+}
+Enum eval_label {
+  positive
+  negative
+  irrelevant
+}
+Enum neg_reason {
+  post_opening
+  no_notice
+  item_mismatch
+}
+Enum inquiry_type {
+  bug
+  suggestion
+  other
+}
+Enum inquiry_status {
+  open
+  answered
+}
+
+// ───────── 사용자·인증 ─────────
+
+Table users {
+  id integer [pk, increment, note: '기본키']
+  name varchar(50) [not null, note: '사용자 표시 이름']
+  role user_role [not null, default: 'member', note: '권한 구분 일반·관리자']
+  employee_no varchar(30) [unique, note: '사번 ERP 연동 전 비움']
+  department varchar(100) [note: '소속 부서 ERP 연동 전 비움']
+  is_active boolean [not null, default: true, note: '접근 허용 여부 재발급 판정']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+}
+
+Table user_identities {
+  id integer [pk, increment, note: '기본키']
+  user_id integer [not null, ref: > users.id, note: '연결된 내부 사용자']
+  provider identity_provider [not null, note: '로그인 수단 종류']
+  subject varchar(255) [not null, note: '수단별 고유 식별자']
+  email varchar(255) [note: '로그인 계정 이메일 개인정보']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    (provider, subject) [unique]
+    user_id
+  }
+}
+
+Table refresh_tokens {
+  id integer [pk, increment, note: '기본키']
+  user_id integer [not null, ref: > users.id, note: '토큰 소유 사용자']
+  token_hash char(64) [not null, unique, note: '토큰 해시 원문 미저장']
+  expires_at timestamptz [not null, note: '만료 시각']
+  revoked_at timestamptz [note: '폐기 시각 로그아웃·교체·차단']
+  replaced_by_id integer [ref: - refresh_tokens.id, note: '교체된 새 토큰 탈취 감지']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    user_id
+  }
+}
+
+// ───────── 기관 ─────────
+
+Table organizations {
+  id integer [pk, increment, note: '기본키']
+  name varchar(100) [not null, unique, note: '대표 기관 이름 현재 명칭']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+}
+
+Table organization_aliases {
+  alias varchar(100) [pk, note: '정규화한 기관 표기 옛 이름 포함']
+  organization_id integer [not null, ref: > organizations.id, note: '가리키는 기관']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    organization_id
+  }
+  Note: '기사와 공고의 기관 표기를 한 기관으로 묶는다'
+}
+
+Table organization_departments {
+  id integer [pk, increment, note: '기본키']
+  organization_id integer [not null, ref: > organizations.id, note: '소속 기관']
+  facility_type varchar(30) [not null, default: '', note: '시설 유형 빈 값은 공통']
+  source department_source [not null, note: '출처 과거 공고·담당자 입력']
+  dept_name varchar(100) [not null, note: '담당 부서 이름']
+  dept_phone varchar(30) [note: '부서 대표 전화번호']
+  source_bid_notice_no varchar(40) [ref: > bid_notices.bid_notice_no, note: '근거 공고 과거 공고일 때']
+  updated_by_id integer [ref: > users.id, note: '고쳐 적은 사용자 입력일 때']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    (organization_id, facility_type, source) [unique]
+  }
+  Note: '같은 기관의 다음 기사에 다시 쓴다. 담당자 입력이 과거 공고보다 우선'
+}
+
+// ───────── 기사(시그널) ─────────
+
+Table signals {
+  id integer [pk, increment, note: '기본키']
+  article_url varchar(1000) [not null, unique, note: '기사 원문 주소 중복 방지']
+  title varchar(300) [not null, note: '기사 제목']
+  publisher varchar(100) [note: '언론사 이름']
+  published_at date [not null, note: '기사 발행일']
+  body text [note: '기사 본문 저작권 방침 미정']
+  submitted_by_id integer [ref: > users.id, note: '직접 넣은 담당자 수집이면 비움']
+  analysis_status analysis_status [not null, default: 'analyzing', note: '분석 진행 상태']
+  created_at timestamptz [not null, note: '피드 등록 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    published_at
+  }
+  Note: '원문만 둔다. 단계(tier)는 저장하지 않고 엔티티의 계산 메서드가 낸다'
+}
+
+Table signal_analyses {
+  signal_id integer [pk, ref: - signals.id, note: '분석한 기사 기사당 하나']
+  org_name varchar(100) [note: '수요 기관 이름 원문 표기']
+  organization_id integer [ref: > organizations.id, note: '별칭으로 찾은 기관']
+  facility_type varchar(30) [note: '시설 유형 원문 추출']
+  topic_type topic_type [note: '주제 유형 판정 규칙 입력']
+  evidence_sentence text [note: '판단 근거 원문 문장']
+  keywords jsonb [note: '핵심 키워드 배열']
+  expected_open_text varchar(100) [note: '개소 시기 원문 표현']
+  expected_open_date date [note: '예상 개소일 단계 판정 기준']
+  budget_stage integer [note: '예산 단계 0~3']
+  budget_amount_krw bigint [note: '기사에 적힌 사업비 원']
+  dept_name varchar(100) [note: '담당 부서 기사 추출']
+  dept_evidence text [note: '담당 부서 근거 문장']
+  created_at timestamptz [not null, note: '분석 완료 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    expected_open_date
+    organization_id
+  }
+  Note: '모델이 원문에서 읽은 값'
+}
+
+Table signal_procurements {
+  signal_id integer [pk, ref: - signals.id, note: '대조한 기사 기사당 하나']
+  status procurement_status [not null, default: 'not_found', note: '조달 대조 결과 4가지']
+  first_notice_date date [note: '같은 시설 가장 이른 공고일']
+  first_bid_notice_no varchar(40) [ref: > bid_notices.bid_notice_no, note: '가장 이른 공고 카드 표시용']
+  org_notice_count integer [not null, default: 0, note: '같은 기관 공고 수']
+  created_at timestamptz [not null, note: '첫 대조 시각']
+  updated_at timestamptz [not null, note: '마지막 대조 시각']
+
+  Note: '시스템이 계산한 값. 조달 대조 작업이 bid_matches 에서 갱신한다'
+}
+
+Table signal_restores {
+  signal_id integer [pk, ref: - signals.id, note: '되돌린 기사 기사당 하나']
+  restored_by_id integer [not null, ref: > users.id, note: '무관 되돌린 사용자']
+  created_at timestamptz [not null, note: '되돌린 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  Note: '행이 있으면 무관 규칙을 건너뛴다'
+}
+
+Table signal_similar_cases {
+  signal_id integer [not null, ref: > signals.id, note: '대상 기사']
+  signal_eval_id integer [not null, ref: > signal_evals.id, note: '참고 사례 평가 데이터']
+  rank integer [not null, note: '유사도 순위 1~3']
+  created_at timestamptz [not null, note: '계산 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    (signal_id, rank) [pk]
+  }
+  Note: '분석할 때 미리 구한다. 유사도 숫자는 저장하지 않는다'
+}
+
+Table signal_chunks {
+  id integer [pk, increment, note: '기본키']
+  signal_id integer [ref: > signals.id, note: '서비스 기사 참조 택일']
+  signal_eval_id integer [ref: > signal_evals.id, note: '평가 데이터 참조 택일']
+  slot varchar(20) [not null, note: '청크 칸 종류 6가지']
+  text text [not null, note: '청크 문장']
+  embedding vector(1024) [note: '임베딩 1024차원 참고 사례용']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    (signal_id, slot)
+    (signal_eval_id, slot)
+  }
+}
+
+// ───────── 조달 대조 ─────────
+
+Table bid_notices {
+  bid_notice_no varchar(40) [pk, note: '공고번호와 차수']
+  notice_date date [not null, note: '공고 게시일']
+  title varchar(300) [not null, note: '공고 이름']
+  notice_org varchar(100) [note: '공고 기관 이름']
+  demand_org varchar(100) [note: '수요 기관 이름 원문 표기']
+  demand_organization_id integer [ref: > organizations.id, note: '별칭으로 찾은 수요 기관']
+  product_name varchar(100) [note: '대표 품목 이름']
+  budget_krw bigint [note: '배정 예산 원']
+  kind varchar(30) [note: '공고 종류 입찰·수의']
+  official_name varchar(50) [note: '공고 담당자 이름 개인정보']
+  official_phone varchar(30) [note: '공고 담당자 전화 개인정보']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    demand_organization_id
+    notice_date
+  }
+}
+
+Table bid_matches {
+  signal_id integer [not null, ref: > signals.id, note: '대조한 기사']
+  bid_notice_no varchar(40) [not null, ref: > bid_notices.bid_notice_no, note: '짝지어진 공고']
+  timing bid_timing [not null, note: '발행일 기준 이전·이후']
+  same_facility boolean [not null, note: '같은 시설 여부']
+  matched_on varchar(100) [not null, note: '짝지은 근거 기관명·시설어']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    (signal_id, bid_notice_no) [pk]
+  }
+  Note: '대조 원장. 요약은 signal_procurements 에 저장한다'
+}
+
+// ───────── 영업 건 ─────────
+
+Table deals {
+  id integer [pk, increment, note: '기본키']
+  signal_id integer [not null, unique, ref: - signals.id, note: '원 기사 기사당 담당 하나']
+  owner_id integer [not null, ref: > users.id, note: '영업 담당자']
+  stage deal_stage [not null, default: 'assigned', note: '영업 단계 6단계']
+  stage_changed_at timestamptz [not null, note: '마지막 단계 변경 시각 정체 계산']
+  target_product varchar(100) [note: '타깃 제품 자유 입력']
+  meeting_at timestamptz [note: '미팅 일시']
+  contact_name varchar(50) [note: '상대 담당자 이름 개인정보']
+  contact_email varchar(255) [note: '상대 담당자 이메일 개인정보']
+  contact_phone varchar(30) [note: '상대 담당자 전화 개인정보']
+  created_at timestamptz [not null, note: '담당 지정 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    owner_id
+    stage
+  }
+}
+
+Table deal_stage_histories {
+  id integer [pk, increment, note: '기본키']
+  deal_id integer [not null, ref: > deals.id, note: '대상 영업 건']
+  stage deal_stage [not null, note: '진입한 단계']
+  entered_at timestamptz [not null, note: '단계 진입 시각']
+  changed_by_id integer [not null, ref: > users.id, note: '단계 바꾼 사용자']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    (deal_id, entered_at)
+  }
+  Note: '단계 진입일·30일 정체 계산용'
+}
+
+Table deal_results {
+  deal_id integer [pk, ref: - deals.id, note: '대상 영업 건 건당 하나']
+  inbody_won boolean [not null, note: '인바디 계약 성공 여부']
+  org_purchased org_purchased [not null, note: '기관 실제 구매 여부']
+  purchase_route purchase_route [not null, note: '구매 경로']
+  bid_notice_no varchar(40) [note: '담당자 입력 공고번호 FK 없음']
+  contract_amount_krw bigint [note: '인바디 계약 금액 수익 집계']
+  note varchar(1000) [note: '결과 메모']
+  created_at timestamptz [not null, note: '결과 기록 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+}
+
+// ───────── 평가 데이터 ─────────
+
+Table signal_evals {
+  id integer [pk, increment, note: '기본키']
+  signal_id integer [unique, ref: - signals.id, note: '환류된 원 기사 기존 건 비움']
+  article_url varchar(1000) [not null, note: '기사 원문 주소']
+  article_title varchar(300) [not null, note: '기사 제목']
+  published_at date [not null, note: '기사 발행일']
+  org_name varchar(100) [not null, note: '수요 기관 이름']
+  facility_type varchar(30) [note: '시설 유형']
+  topic_type topic_type [note: '주제 유형']
+  label eval_label [not null, note: '정답 라벨 양성·음성·무관']
+  neg_reason neg_reason [note: '음성 사유']
+  bid_notice_no varchar(40) [note: '확인된 발주 공고번호']
+  notice_date date [note: '확인된 공고일']
+  win_result varchar(30) [note: '수주 결과 인바디·타사·유찰']
+  predicted_tier tier [note: '확정 당시 서비스 판정 단계']
+  predicted_lowered_reason lowered_reason [note: '확정 당시 내려간 사유']
+  procurement_status procurement_status [note: '확정 당시 조달 대조 결과']
+  confirmed_at date [not null, note: '결과 확정일 집계 기간 기준']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    confirmed_at
+    label
+  }
+  Note: '현재 schema.sql의 signal_eval. 추출 컬럼 일부는 생략'
+}
+
+Table sim_evals {
+  id integer [pk, increment, note: '기본키']
+  evaluated_at timestamptz [not null, note: '평가 실행 시각']
+  embedding_model varchar(100) [not null, note: '임베딩 모델 이름']
+  n_train integer [not null, note: '학습 건수']
+  n_test integer [not null, note: '평가 건수']
+  accuracy float [note: '정확도']
+  positive_precision float [note: '양성 정밀도']
+  positive_recall float [note: '양성 재현율']
+  irrelevant_recall float [note: '무관 재현율']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+  Note: '유사도 평가 실행 1회 = 1행. 서비스 판정에는 쓰지 않는다'
+}
+
+// ───────── 댓글·표시·문의 ─────────
+
+Table comments {
+  id integer [pk, increment, note: '기본키']
+  signal_id integer [not null, ref: > signals.id, note: '댓글 달린 기사']
+  author_id integer [not null, ref: > users.id, note: '댓글 작성자']
+  content varchar(1000) [not null, note: '댓글 내용']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    (signal_id, created_at)
+  }
+}
+
+Table signal_marks {
+  signal_id integer [not null, ref: > signals.id, note: '표시한 기사']
+  user_id integer [not null, ref: > users.id, note: '표시한 사용자']
+  liked boolean [not null, default: false, note: '관심 표시 여부']
+  saved boolean [not null, default: false, note: '저장 표시 여부']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    (signal_id, user_id) [pk]
+  }
+  Note: '후순위(Could)'
+}
+
+Table inquiries {
+  id integer [pk, increment, note: '기본키']
+  author_id integer [not null, ref: > users.id, note: '문의 작성자']
+  type inquiry_type [not null, note: '문의 유형']
+  title varchar(100) [not null, note: '문의 제목']
+  content varchar(2000) [not null, note: '문의 내용']
+  status inquiry_status [not null, default: 'open', note: '처리 상태']
+  admin_note varchar(1000) [note: '관리자 내부 메모']
+  answered_by_id integer [ref: > users.id, note: '처리한 관리자']
+  answered_at timestamptz [note: '처리 시각']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    (status, created_at)
+  }
+}
