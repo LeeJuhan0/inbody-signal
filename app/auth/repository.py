@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.enums import IdentityProvider
+from app.auth.enums import IdentityProvider, UserRole
 from app.auth.models import RefreshToken, User, UserIdentity
 
 
@@ -20,6 +20,23 @@ def find_password_identity(session: Session, login_id: str) -> UserIdentity | No
 def get_user(session: Session, user_id: UUID) -> User:
     """로그인 수단이 가리키는 사용자 조회"""
     return session.get_one(User, user_id)
+
+
+def save_user(session: Session, name: str, role: UserRole) -> User:
+    """사용자 저장 후 id 확정"""
+    user = User(name=name, role=role)
+    session.add(user)
+    session.flush()
+    return user
+
+
+def save_password_identity(session: Session, user_id: UUID, login_id: str, password_hash: str) -> UserIdentity:
+    """비밀번호 로그인 수단 저장"""
+    identity = UserIdentity(
+        user_id=user_id, provider=IdentityProvider.PASSWORD, subject=login_id, password_hash=password_hash
+    )
+    session.add(identity)
+    return identity
 
 
 def save_refresh_token(session: Session, user_id: UUID, token_hash: str, expires_at: datetime) -> RefreshToken:
