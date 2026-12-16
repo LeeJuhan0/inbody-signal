@@ -66,3 +66,14 @@ def issue_access_token(user_id: UUID, token_id: UUID, issued_at: datetime, priva
         "jti": str(token_id),
     }
     return jwt.encode(claims, private_key, algorithm=JWT_ALGORITHM, headers={"kid": key_id})
+
+
+def read_access_token_subject(token: str, public_key: str) -> UUID:
+    """Access 토큰 서명 만료 검증 후 사용자 id"""
+    claims = jwt.decode(token, public_key, algorithms=[JWT_ALGORITHM], options={"require": ["sub", "exp"]})
+    return UUID(claims["sub"])
+
+
+def first_email(emails: list[str | None]) -> str | None:
+    """로그인 수단 가운데 처음 있는 이메일"""
+    return next((email for email in emails if email), None)
