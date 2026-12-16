@@ -39,6 +39,7 @@ def test_마이그레이션을_처음까지_내렸다가_다시_올릴_수_있�
     down = _run("downgrade", "base")
 
     up = _run("upgrade", "head")
+    postgres.reset()
 
     assert down.returncode == 0, down.stderr
     assert up.returncode == 0, up.stderr

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app.auth import utils
 from app.core import clock, ids
 from app.core.config import get_settings
-from tests.app.auth.conftest import TEST_PASSWORD
+from tests.app.conftest import TEST_PASSWORD
 
 _URL = "/api/me"
 _UNAUTHORIZED = {"code": "UNAUTHORIZED", "message": "로그인이 필요합니다.", "details": None}
