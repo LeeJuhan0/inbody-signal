@@ -1,0 +1,77 @@
+from datetime import date
+from typing import Annotated
+from uuid import UUID
+
+from app.bids.enums import ProcurementStatus
+from app.core.schemas import CamelModel, CamelValue, ListData
+from app.signals.enums import LoweredReason, Tier, TopicType
+
+
+class TierCountsOut(CamelModel):
+    """탭별 기사 건수"""
+
+    now: int
+    watch: int
+    lowered: int
+
+
+class ChunksOut(CamelModel):
+    """기사 원문에서 뽑은 칸별 문장"""
+
+    budget_amount: str | None
+    budget_stage: str | None
+    need: str | None
+    timeline: str | None
+    summary: str | None
+
+
+class ProcurementOut(CamelModel):
+    """조달 대조 결과와 가장 이른 공고"""
+
+    status: Annotated[ProcurementStatus, CamelValue]
+    first_notice_date: date | None
+    notice_title: str | None
+    org_notice_count: int
+
+
+class OwnerOut(CamelModel):
+    """기사를 맡은 담당자"""
+
+    user_id: UUID
+    name: str
+
+
+class MarksOut(CamelModel):
+    """내 관심과 저장 표시"""
+
+    liked: bool
+    saved: bool
+
+
+class SignalCardOut(CamelModel):
+    """피드의 기사 카드 한 장"""
+
+    id: UUID
+    title: str
+    publisher: str | None
+    published_at: date
+    org_name: str | None
+    facility_type: str | None
+    topic_type: TopicType | None
+    tier: Tier
+    tier_reason: str
+    lowered_reason: Annotated[LoweredReason, CamelValue] | None
+    expected_open_date: date | None
+    days_until_open: int | None
+    chunks: ChunksOut
+    procurement: ProcurementOut
+    owner: OwnerOut | None
+    comment_count: int
+    my_marks: MarksOut
+    article_url: str
+
+
+class FeedData(ListData[SignalCardOut]):
+    """피드 목록 탭별 건수와 카드"""
+
+    counts: TierCountsOut
