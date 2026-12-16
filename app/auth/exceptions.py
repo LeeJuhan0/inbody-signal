@@ -46,3 +46,25 @@ class LoginIdTakenError(DomainError):
             code="LOGIN_ID_TAKEN",
             message="이미 사용 중인 아이디입니다.",
         )
+
+
+class RefreshTokenInvalidError(DomainError):
+    """Refresh 토큰 없음 만료 폐기 재사용, 401"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code="REFRESH_TOKEN_INVALID",
+            message="다시 로그인해 주세요.",
+        )
+
+
+class OriginNotAllowedError(DomainError):
+    """허용하지 않은 출처의 쿠키 요청, 403"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="FORBIDDEN",
+            message="허용되지 않은 요청입니다.",
+        )

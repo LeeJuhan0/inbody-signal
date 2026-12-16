@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     jwt_private_key: str
     jwt_public_key: str
     jwt_key_id: str
+    allowed_origins: str
 
 
 @lru_cache
