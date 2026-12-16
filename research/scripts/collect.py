@@ -1,8 +1,12 @@
 """체성분분석기 공공 입찰·낙찰 수집 (출처: centralbid.co.kr, 나라장터 집계 사이트).
-실행: python3 collect.py  ->  awards.csv, bids.csv
-집계 사이트 HTML 파싱(기본)과 나라장터 OpenAPI(`python3 collect.py api [시작일] [종료일]`, .env의 DATA_GO_KR_KEY 필요) 두 경로.
+실행: python3 research/scripts/collect.py  ->  awards.csv, bids.csv
+집계 사이트 HTML 파싱(기본)과 나라장터 OpenAPI(`python3 research/scripts/collect.py api [시작일] [종료일]`, .env의 DATA_GO_KR_KEY 필요) 두 경로.
 ponytail: 집계 사이트 쪽은 구조가 바뀌면 깨짐. 낙찰정보 API(15129397)까지 신청되면 삭제.
 """
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "research" / "data"
 import csv, html, re, subprocess, sys
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126 Safari/537.36"
@@ -46,7 +50,7 @@ def collect(kind, date_field, header, queries):
         print(f"{kind} {field}={kw}: {n}건", file=sys.stderr)
         if n >= 100:
             print("  ponytail: 100건 상한 도달, 기간을 나눠 다시 조회 필요", file=sys.stderr)
-    with open(f"{kind}.csv", "w", newline="", encoding="utf-8-sig") as f:
+    with open(DATA / f"{kind}.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(header)
         w.writerows(out)
@@ -78,10 +82,10 @@ def api_week(key, product, start, end):
         page += 1
 
 
-def collect_api(since="2023-01-01", until=None, path="bids_api.csv"):
+def collect_api(since="2023-01-01", until=None, path=DATA / "bids_api.csv"):
     """품목번호 2종 × 주 단위 조회 → bids_api.csv. 이미 받은 주는 건너뛴다(끊겨도 이어받기, 호출 한도 절약)."""
     import datetime as D, os, time
-    key = [l.split("=", 1)[1].strip() for l in open(".env") if l.startswith("DATA_GO_KR_KEY=")][0]
+    key = [l.split("=", 1)[1].strip() for l in open(ROOT / ".env") if l.startswith("DATA_GO_KR_KEY=")][0]
     old = list(csv.DictReader(open(path, encoding="utf-8-sig"))) if os.path.exists(path) else []
     done = {(r["_product"], r["_week"]) for r in old}
     d, end, new = D.date.fromisoformat(since), D.date.fromisoformat(until) if until else D.date.today(), []

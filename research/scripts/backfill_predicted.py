@@ -1,4 +1,8 @@
 """평가 데이터 79건에 '당시 판정' 3칸을 채운다. 사용: python3 backfill_predicted.py (match_bids.py 가 끝에 부른다)"""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "research" / "data"
 import sqlite3
 from collections import Counter
 from datetime import date, timedelta
@@ -34,7 +38,7 @@ def strip(src):
 
 
 def main():
-    src = strip(open("schema.sql", encoding="utf-8").read())
+    src = strip(open(DATA / "schema.sql", encoding="utf-8").read())
     con = sqlite3.connect(":memory:"); con.row_factory = sqlite3.Row; con.executescript(src)
     rows = con.execute("""select e.id, e.label, e.neg_reason, e.topic_type, e.published_at, e.expected_date, s.status
                           from signal_eval e join bid_status s on s.signal_eval_id = e.id order by e.id""").fetchall()
@@ -45,9 +49,9 @@ def main():
         tab[(tier, r["label"])] += 1
         out.append(f"UPDATE signal_eval SET predicted_tier='{tier}', predicted_lowered_reason={repr(why) if why else 'NULL'}, "
                    f"procurement_status='{st}' WHERE id={r['id']};")
-    open("schema.sql", "w", encoding="utf-8").write(src.rstrip("\n") + "\n\n" + BEGIN + DDL + "\n".join(out) + "\n" + END)
+    open(DATA / "schema.sql", "w", encoding="utf-8").write(src.rstrip("\n") + "\n\n" + BEGIN + DDL + "\n".join(out) + "\n" + END)
 
-    con = sqlite3.connect(":memory:"); con.executescript(open("schema.sql", encoding="utf-8").read())
+    con = sqlite3.connect(":memory:"); con.executescript(open(DATA / "schema.sql", encoding="utf-8").read())
     print("\n당시 판정 × 라벨")
     for (tier, lab), n in sorted(tab.items()):
         print(f"  {tier:8s} {lab}  {n}")

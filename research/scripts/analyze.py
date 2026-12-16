@@ -1,6 +1,10 @@
 """signal_eval 메타데이터와 발주 여부·낙찰금액의 상관분석. 실행: python3 analyze.py
 ponytail: 표본이 수십 건이라 유의성 검정 없음. 수백 건이 되면 로지스틱 회귀로 교체.
 """
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "research" / "data"
 import math, re, sqlite3
 
 FUT = re.compile(r"예정|목표|앞두|앞둔|계획이다|완료한다|조성\s?중|신축\s?중|개관한다|개소|개원한다|설치된다|개장합니다|문을 여는|들어선다|착공|추진")
@@ -55,7 +59,7 @@ def table(rows, title):
 
 if __name__ == "__main__":
     con = sqlite3.connect(":memory:"); con.row_factory = sqlite3.Row
-    con.executescript(open("schema.sql", encoding="utf-8").read())
+    con.executescript(open(DATA / "schema.sql", encoding="utf-8").read())
     R = [dict(r) for r in con.execute("select * from signal_eval")]
     assert R and any(r["is_success"] for r in R), "양성 행이 없음"
     table(R, "전체(무관 포함)")
