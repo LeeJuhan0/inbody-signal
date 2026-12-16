@@ -282,6 +282,7 @@ Table bid_notices {
   kind varchar(30) [note: '공고 종류 입찰·수의']
   official_name varchar(50) [note: '공고 담당자 이름 개인정보']
   official_phone varchar(30) [note: '공고 담당자 전화 개인정보']
+  notice_url varchar(500) [note: '나라장터 공고 상세 주소 수집 API 값']
   created_at timestamptz [not null, note: '생성 시각']
   updated_at timestamptz [not null, note: '수정 시각']
 
