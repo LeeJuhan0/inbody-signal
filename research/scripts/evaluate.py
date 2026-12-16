@@ -1,9 +1,13 @@
-"""기사 5청크 가중 유사도 평가. 실행: python3 evaluate.py [tfidf | amazon.titan-embed-text-v2:0 | sentence-transformers 모델명]
+"""기사 5청크 가중 유사도 평가. 실행: python3 research/scripts/evaluate.py [tfidf | amazon.titan-embed-text-v2:0 | sentence-transformers 모델명]
 기사 = 청크 5칸(사업비 문장, 예산단계 문장, 수요 문장, 시기 문장, 2문장 요약).
 sim(A,B) = Σ_i w_i · max_j cos(a_i, b_j)   (i,j ∈ 5칸 → 최대 25번 내적)
 A에 없는 칸은 0점(가중치 재분배 안 함), B에 없는 칸은 max 후보에서 빠짐.
 ponytail: 53건이라 전수 비교. 수천 건이 되면 벡터 DB의 ANN 검색으로 교체.
 """
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "research" / "data"
 import json, math, random, sqlite3, sys
 from collections import Counter, defaultdict
 
@@ -17,7 +21,7 @@ K = 3
 
 def load():
     con = sqlite3.connect(":memory:")
-    con.executescript(open("schema.sql", encoding="utf-8").read())
+    con.executescript(open(DATA / "schema.sql", encoding="utf-8").read())
     label = dict(con.execute("select id, label from signal_eval"))
     chunks = {i: [None] * len(SLOTS) for i in label}
     for i, slot, text in con.execute("select signal_eval_id, slot, text from signal_chunk"):
@@ -50,7 +54,7 @@ def embed_bedrock(texts, name, profile="inbody-signal", region="ap-northeast-2")
     """Bedrock Titan 임베딩(AWS CLI 호출, boto3 불필요). 결과는 파일에 캐시해 재호출을 피한다.
     ponytail: 건당 CLI 프로세스 1개. 수천 건이 되면 boto3 + 배치로 교체."""
     import os, subprocess, tempfile, time
-    path = f"embeddings_{name.replace(':', '_')}.json"
+    path = DATA / f"embeddings_{name.replace(':', '_')}.json"
     cache = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
 
     def one(t):

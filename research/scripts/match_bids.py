@@ -1,5 +1,9 @@
 """조달 대조: 기사(signal_eval)의 기관이 체지방측정기·종합체력진단장비 공고를 냈는지 bids_api.csv에서 찾는다.
-python3 match_bids.py  → schema.sql의 bid_notice / bid_match 구간을 다시 쓰고 결과를 출력한다."""
+python3 research/scripts/match_bids.py  → schema.sql의 bid_notice / bid_match 구간을 다시 쓰고 결과를 출력한다."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "research" / "data"
 import csv, re, sqlite3
 from collections import Counter
 
@@ -66,13 +70,13 @@ def facility_hit(e, title):
 
 
 def main():
-    src = backfill_predicted.strip(open("schema.sql", encoding="utf-8").read())
+    src = backfill_predicted.strip(open(DATA / "schema.sql", encoding="utf-8").read())
     if BEGIN in src:
         src = src[:src.index(BEGIN)] + src[src.index(END) + len(END):]
     con = sqlite3.connect(":memory:"); con.row_factory = sqlite3.Row; con.executescript(src)
     arts = con.execute("select * from signal_eval order by id").fetchall()
     notices = {}
-    for r in csv.DictReader(open("bids_api.csv", encoding="utf-8-sig")):
+    for r in csv.DictReader(open(DATA / "bids_api.csv", encoding="utf-8-sig")):
         if r["bidNtceNo"]:
             notices.setdefault(f'{r["bidNtceNo"]}-{r["bidNtceOrd"]}', r)
 
@@ -88,10 +92,10 @@ def main():
                 m_sql.append(f"({e['id']}, {q(k)}, {q(timing)}, {int(bool(hit))}, {q(hit) if hit else chr(39) * 2})")
     block = (BEGIN + DDL + "INSERT INTO bid_notice VALUES\n" + ",\n".join(n_sql) + ";\n"
              + ("INSERT INTO bid_match VALUES\n" + ",\n".join(m_sql) + ";\n" if m_sql else "") + END)
-    open("schema.sql", "w", encoding="utf-8").write(src.rstrip("\n") + "\n\n" + block)
+    open(DATA / "schema.sql", "w", encoding="utf-8").write(src.rstrip("\n") + "\n\n" + block)
 
     con = sqlite3.connect(":memory:"); con.row_factory = sqlite3.Row
-    con.executescript(open("schema.sql", encoding="utf-8").read())
+    con.executescript(open(DATA / "schema.sql", encoding="utf-8").read())
     rows = con.execute("""select e.id, e.label, coalesce(e.neg_reason,'') r, e.org_name, e.published_at, e.bid_notice_no, s.status,
                           s.first_notice_date, s.org_notice_count from signal_eval e join bid_status s on s.signal_eval_id=e.id""").fetchall()
     print(f"공고 {len(notices)}건, 기사 {len(rows)}건, 짝 {len(m_sql)}행\n")
