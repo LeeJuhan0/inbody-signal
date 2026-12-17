@@ -1,6 +1,8 @@
 import calendar
 import math
+import random
 import re
+from collections import Counter
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -127,7 +129,9 @@ def research_eval_values(row: Mapping[str, Any]) -> dict[str, Any]:
 
 CHUNK_SLOTS = ("budget_amount", "budget_stage", "need", "timeline", "summary")
 ANALYSIS_STALE_MINUTES = 5
-_SIMILAR_CASE_WEIGHT = 0.2
+SIMILAR_CASE_WEIGHT = 0.2
+_TEST_RATIO = 0.3
+_NEIGHBOR_COUNT = 3
 _SPACES = re.compile(r"\s+")
 _PLAIN_QUOTES = str.maketrans("‘’‚′“”„″", "''''\"\"\"\"")
 _FACILITY_TYPES = [*_RESEARCH_FACILITY_TYPES.values(), "other"]
@@ -229,7 +233,7 @@ def rank_similar_cases(
 ) -> list[UUID]:
     """칸별 최대 코사인의 균등 가중 합이 큰 사례 순"""
     scores = {
-        case_id: sum(_SIMILAR_CASE_WEIGHT * max(_dot(vector, other) for other in vectors) for vector in query.values())
+        case_id: sum(SIMILAR_CASE_WEIGHT * max(_dot(vector, other) for other in vectors) for vector in query.values())
         for case_id, vectors in candidates.items()
         if vectors
     }
@@ -271,3 +275,77 @@ def is_reanalyzable(status: AnalysisStatus, updated_at: datetime, now: datetime)
     """실패했거나 분석이 멈춘 기사인지"""
     stale = now - updated_at > timedelta(minutes=ANALYSIS_STALE_MINUTES)
     return status == AnalysisStatus.FAILED or (status == AnalysisStatus.ANALYZING and stale)
+
+
+def evaluate_similarity(
+    labels: Mapping[UUID, EvalLabel], scores: Mapping[tuple[UUID, UUID], float], run_count: int
+) -> dict[str, float | int]:
+    """무작위 분할을 되풀이한 3분류 평가의 평균"""
+    runs = [_evaluate_split(labels, scores, seed) for seed in range(run_count)]
+    averages: dict[str, float | int] = {
+        name: sum(run[name] for run in runs) / run_count
+        for name in ("accuracy", "positive_precision", "positive_recall", "irrelevant_recall")
+    }
+    return averages | {"n_train": runs[0]["n_train"], "n_test": runs[0]["n_test"]}
+
+
+def _evaluate_split(
+    labels: Mapping[UUID, EvalLabel], scores: Mapping[tuple[UUID, UUID], float], seed: int
+) -> dict[str, float]:
+    """라벨별 3할을 평가용으로 떼어 맞힌 비율 계산"""
+    generator = random.Random(seed)
+    train: list[UUID] = []
+    test: list[UUID] = []
+    for label in EvalLabel:
+        case_ids = [case_id for case_id, case_label in labels.items() if case_label == label]
+        generator.shuffle(case_ids)
+        test_count = round(len(case_ids) * _TEST_RATIO)
+        test += case_ids[:test_count]
+        train += case_ids[test_count:]
+    threshold = _irrelevant_threshold(train, labels, scores)
+    confusion = Counter((labels[case_id], _predict(case_id, train, labels, scores, threshold)) for case_id in test)
+    hit = confusion[EvalLabel.POSITIVE, EvalLabel.POSITIVE]
+    return {
+        "accuracy": sum(confusion[label, label] for label in EvalLabel) / len(test),
+        "positive_precision": hit / max(1, sum(confusion[label, EvalLabel.POSITIVE] for label in EvalLabel)),
+        "positive_recall": hit / max(1, sum(confusion[EvalLabel.POSITIVE, label] for label in EvalLabel)),
+        "irrelevant_recall": confusion[EvalLabel.IRRELEVANT, EvalLabel.IRRELEVANT]
+        / max(1, sum(confusion[EvalLabel.IRRELEVANT, label] for label in EvalLabel)),
+        "n_train": len(train),
+        "n_test": len(test),
+    }
+
+
+def _irrelevant_threshold(
+    train: list[UUID], labels: Mapping[UUID, EvalLabel], scores: Mapping[tuple[UUID, UUID], float]
+) -> float:
+    """학습 사례끼리 본 무관 판정 기준 유사도"""
+    best = {
+        case_id: max(scores.get((case_id, other), 0.0) for other in train if other != case_id) for case_id in train
+    }
+    values = sorted(set(best.values()))
+    candidates = [0.0] + [(low + high) / 2 for low, high in zip(values, values[1:], strict=False)]
+    return max(
+        candidates,
+        key=lambda threshold: sum(
+            (best[case_id] < threshold) == (labels[case_id] == EvalLabel.IRRELEVANT) for case_id in train
+        ),
+    )
+
+
+def _predict(
+    case_id: UUID,
+    train: list[UUID],
+    labels: Mapping[UUID, EvalLabel],
+    scores: Mapping[tuple[UUID, UUID], float],
+    threshold: float,
+) -> EvalLabel:
+    """가장 비슷한 3건의 유사도 가중 투표"""
+    nearest = sorted(train, key=lambda other: -scores.get((case_id, other), 0.0))[:_NEIGHBOR_COUNT]
+    if scores.get((case_id, nearest[0]), 0.0) < threshold:
+        return EvalLabel.IRRELEVANT
+    votes: Counter[EvalLabel] = Counter()
+    for other in nearest:
+        if labels[other] != EvalLabel.IRRELEVANT or threshold == 0.0:
+            votes[labels[other]] += scores.get((case_id, other), 0.0)
+    return votes.most_common(1)[0][0] if votes else EvalLabel.IRRELEVANT
