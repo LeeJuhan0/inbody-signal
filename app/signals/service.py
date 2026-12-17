@@ -56,6 +56,8 @@ from app.signals.schemas import (
 )
 
 _SIMILAR_CASE_COUNT = 3
+_EVALUATION_RUN_COUNT = 200
+_MIN_EVALUATION_CASES = 10
 _COMMENTS_PER_MINUTE = 20
 _SUBMISSIONS_PER_MINUTE = 5
 
@@ -501,3 +503,20 @@ def _is_reanalyzable(signal: Signal) -> bool:
 def _a_minute_ago() -> datetime:
     """분당 상한을 셀 기준 시각"""
     return clock.now_utc() - timedelta(minutes=1)
+
+
+async def run_similarity_evaluation(session: AsyncSession) -> dict[str, float | int] | None:
+    """평가 데이터 전체로 참고 사례 검색 평가를 돌려 저장"""
+    labels = dict(await repository.list_eval_labels(session))
+    scores: dict[tuple[UUID, UUID], float] = {}
+    for case_id, other_id, similarity in await repository.list_eval_slot_similarities(session):
+        scores[case_id, other_id] = scores.get((case_id, other_id), 0.0) + utils.SIMILAR_CASE_WEIGHT * similarity
+    with_chunks = {case_id for case_id, _ in scores}
+    labels = {case_id: label for case_id, label in labels.items() if case_id in with_chunks}
+    if len(labels) < _MIN_EVALUATION_CASES:
+        return None
+    result = await asyncio.to_thread(utils.evaluate_similarity, labels, scores, _EVALUATION_RUN_COUNT)
+    await repository.save_sim_eval(
+        session, result | {"evaluated_at": clock.now_utc(), "embedding_model": bedrock.EMBEDDING_MODEL}
+    )
+    return result
