@@ -12,7 +12,7 @@ from app.deals.models import Deal, DealResult, DealStageHistory
 from app.inquiries.enums import InquiryStatus
 from app.inquiries.models import Inquiry
 from app.signals.enums import AnalysisStatus
-from app.signals.models import Signal, SignalAnalysis, SignalRestore
+from app.signals.models import Signal, SignalAnalysis, SignalEval, SignalRestore, SimEval
 
 type DealFact = tuple[Deal, str, Signal, SignalAnalysis | None, date | None, DealResult | None]
 
@@ -182,3 +182,15 @@ def sum_user_stats_by_user(session: Session, first_day: date, last_day: date) ->
         .group_by(DailyUserStat.user_id)
     )
     return {row[0]: (int(row[1]), int(row[2]), int(row[3]), int(row[4])) for row in session.execute(statement)}
+
+
+def list_evals_confirmed(session: Session, first_day: date, last_day: date) -> list[SignalEval]:
+    """결과 확정일이 기간 안에 드는 평가 데이터 행"""
+    statement = select(SignalEval).where(SignalEval.confirmed_at >= first_day, SignalEval.confirmed_at <= last_day)
+    return list(session.scalars(statement))
+
+
+def list_recent_sim_evals(session: Session, limit: int) -> list[SimEval]:
+    """최근 실행부터 유사도 평가 기록"""
+    statement = select(SimEval).order_by(SimEval.evaluated_at.desc(), SimEval.id.desc()).limit(limit)
+    return list(session.scalars(statement))
