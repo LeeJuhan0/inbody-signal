@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx2
@@ -41,3 +42,15 @@ def test_검색이_실패하면_키_없이_검색어만_담아_알린다(monkeyp
         asyncio.run(naver.search_news("치유의 숲", 10))
 
     assert raised.value.__cause__ is None
+
+
+def test_기준_시각을_주면_그_뒤에_나온_기사만_돌려준다(monkeypatch: pytest.MonkeyPatch):
+    items = [
+        {"originallink": "https://news.example.com/new", "title": "새 기사", "pubDate": "Fri, 18 Dec 2026 10:00:00 +0900"},
+        {"originallink": "https://news.example.com/old", "title": "옛 기사", "pubDate": "Fri, 18 Dec 2026 08:59:00 +0900"},
+    ]
+    _patch_get(monkeypatch, lambda request: httpx2.Response(200, json={"items": items}, request=request))
+
+    urls = asyncio.run(naver.search_news("치유의 숲", 10, datetime(2026, 12, 18, 0, 0, tzinfo=UTC)))
+
+    assert urls == [("https://news.example.com/new", "새 기사")]

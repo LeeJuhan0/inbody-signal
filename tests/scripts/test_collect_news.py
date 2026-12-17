@@ -38,7 +38,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, found: dict[str, list[str]], broken: s
     """네이버, 원문 수집, Bedrock 을 가짜로 바꾸고 수집 스크립트 실행, 원문을 받은 주소 반환"""
     fetched: list[str] = []
 
-    async def _search_news(query: str, limit: int) -> list[tuple[str, str]]:
+    async def _search_news(query: str, limit: int, since: Any = None) -> list[tuple[str, str]]:
         """검색어마다 정해 둔 주소, 제목은 주소에 따라 검색어나 단계 낱말이 빠진 것"""
         compact = "".join(query.split())
         titles = {"/off": "인사 발령", "/run": f"{compact} 이용객 만족"}
