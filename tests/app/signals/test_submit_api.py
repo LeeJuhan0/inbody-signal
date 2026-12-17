@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.bids.models import BidNotice
 from app.core import clock, ids
 from app.organizations.models import Organization, OrganizationAlias
 from app.signals.enums import AnalysisStatus, EvalLabel
@@ -85,6 +86,23 @@ def test_분석_값과_이력과_기관이_함께_저장된다(client: TestClien
     assert saved.organization_id == organization.id
     assert (organization.name, alias.alias) == ("강원특별자치도 횡성군", "강원특별자치도횡성군")
     assert [history.signal_id for history in histories] == [signal_id]
+
+
+def test_분석이_끝나면_수집해_둔_공고와_바로_대조한다(client: TestClient, auth_headers: dict[str, str], analysis: dict[str, Any]):
+    with database.transaction() as session:
+        session.add(
+            BidNotice(
+                bid_notice_no="R26BK00000001-000",
+                notice_date=analysis["published_at"] - timedelta(days=30),
+                title="횡성 치유의 숲 체성분분석기 구입",
+                demand_org="강원특별자치도 횡성군",
+            )
+        )
+
+    signal_id = _submit(client, auth_headers).json()["data"]["signalId"]
+
+    card = client.get(f"/api/signals/{signal_id}/analysis", headers=auth_headers).json()["data"]["signal"]
+    assert (card["tier"], card["loweredReason"], card["procurement"]["status"]) == ("lowered", "alreadyOrdered", "alreadyOrdered")
 
 
 def test_본문에_없는_문장은_지어낸_것으로_보고_비운다(client: TestClient, auth_headers: dict[str, str], analysis: dict[str, Any]):

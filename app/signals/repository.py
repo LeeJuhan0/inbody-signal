@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -290,3 +291,15 @@ async def replace_similar_cases(session: AsyncSession, signal_id: UUID, case_ids
     )
     await session.flush()
     return None
+
+
+async def list_match_inputs(
+    session: AsyncSession, signal_id: UUID | None
+) -> list[tuple[UUID, str | None, str | None, str, date]]:
+    """조달 대조에 쓰는 기사 id 기관 시설 유형 제목 발행일"""
+    statement = select(
+        Signal.id, SignalAnalysis.org_name, SignalAnalysis.facility_type, Signal.title, Signal.published_at
+    ).join(SignalAnalysis, SignalAnalysis.signal_id == Signal.id)
+    if signal_id is not None:
+        statement = statement.where(Signal.id == signal_id)
+    return [tuple(row) for row in await session.execute(statement.order_by(Signal.id))]
