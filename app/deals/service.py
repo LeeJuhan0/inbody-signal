@@ -42,8 +42,10 @@ def claim_signal(session: Session, user_id: UUID, signal_id: UUID) -> ClaimOut:
         raise SignalAlreadyClaimedError(signal.deal.owner_id, signal.deal.owner.name)
 
     owner = auth_repository.get_user(session, user_id)
-    signal.deal = repository.save_deal(session, signal.id, owner, clock.now_utc())
-    judgment = signal.judge_tier(clock.today_kst(), get_settings().now_window_months)
+    today = clock.today_kst()
+    before = signal.judge_tier(today, get_settings().now_window_months)
+    signal.deal = repository.save_deal(session, signal.id, owner, clock.now_utc(), before.tier, before.lowered_reason)
+    judgment = signal.judge_tier(today, get_settings().now_window_months)
     return ClaimOut(
         deal_id=signal.deal.id,
         signal_id=signal.id,
@@ -160,9 +162,8 @@ def _sync_signal_eval(session: Session, signal_id: UUID, request: ResultRequest)
 
 def _positive_eval(signal: Signal, request: ResultRequest) -> SignalEval:
     """담당자가 구매를 확인한 기사의 양성 평가 행"""
-    today = clock.today_kst()
-    judgment = signal.judge_tier(today, get_settings().now_window_months)
     analysis = signal.analysis
+    deal = signal.deal
     return SignalEval(
         signal_id=signal.id,
         article_url=signal.article_url,
@@ -173,10 +174,10 @@ def _positive_eval(signal: Signal, request: ResultRequest) -> SignalEval:
         topic_type=analysis.topic_type if analysis else None,
         label=EvalLabel.POSITIVE,
         bid_notice_no=request.bid_notice_no,
-        predicted_tier=judgment.tier,
-        predicted_lowered_reason=judgment.lowered_reason,
+        predicted_tier=deal.claimed_tier if deal else None,
+        predicted_lowered_reason=deal.claimed_lowered_reason if deal else None,
         procurement_status=signal.procurement.status if signal.procurement else None,
-        confirmed_at=today,
+        confirmed_at=clock.today_kst(),
         purchase_route=request.purchase_route,
         label_source=LabelSource.DEAL_RESULT,
     )
