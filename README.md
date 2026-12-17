@@ -17,6 +17,7 @@
 
 ```
 app/         서비스 코드 (FastAPI). 도메인별 패키지와 core, clients
+frontend/    화면 (Vite, React, TypeScript)
 alembic/     스키마 마이그레이션
 scripts/     명령줄 진입점 (cron 이 실행)
 tests/       테스트. tests/app 아래에 대상과 같은 경로
@@ -36,6 +37,15 @@ docker compose up -d                 # 로컬 PostgreSQL (pgvector), 5434 포트
 poetry run alembic upgrade head
 poetry run uvicorn app.main:app --reload
 poetry run pytest
+```
+
+화면은 Node 가 필요하다. 개발 서버는 3000 포트에서 뜨고 `/api` 요청을 8000 포트의 API 서버로 넘긴다. `.env` 의 `ALLOWED_ORIGINS` 에 `http://localhost:3000` 이 있어야 로그인이 된다.
+
+```bash
+cd frontend
+npm install
+npm run dev      # http://localhost:3000
+npm run build    # 타입 검사 후 dist/ 에 빌드
 ```
 
 ## 환경변수
