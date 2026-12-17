@@ -24,3 +24,26 @@ class DealNotFoundError(DomainError):
         super().__init__(
             status_code=status.HTTP_404_NOT_FOUND, code="DEAL_NOT_FOUND", message="영업 건을 찾을 수 없습니다."
         )
+
+
+class ClosedDealStageError(DomainError):
+    """종결된 건의 단계 변경, 400"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_REQUEST",
+            message="결과가 입력된 건은 단계를 바꿀 수 없습니다.",
+            details={"field": "stage"},
+        )
+
+
+class ContactRequiresMeetingError(DomainError):
+    """미팅이 잡히지 않은 건의 연락처 입력, 400"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="CONTACT_REQUIRES_MEETING",
+            message="미팅이 잡힌 건에만 연락처를 적을 수 있습니다.",
+        )

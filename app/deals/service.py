@@ -3,15 +3,25 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.auth import repository as auth_repository
+from app.auth.models import User
 from app.core import clock
 from app.core.config import get_settings
+from app.core.exceptions import ForbiddenError
 from app.core.schemas import ListData, PageOut, UserRefOut
-from app.auth.models import User
 from app.deals import repository, utils
 from app.deals.enums import DealStage
-from app.deals.exceptions import SignalAlreadyClaimedError
+from app.deals.exceptions import ClosedDealStageError, ContactRequiresMeetingError, SignalAlreadyClaimedError
 from app.deals.models import Deal
-from app.deals.schemas import ClaimOut, ContactOut, DealOut, DealResultOut, DealSignalOut, MeetingOut
+from app.deals.schemas import (
+    ClaimOut,
+    ContactOut,
+    ContactRequest,
+    DealOut,
+    DealResultOut,
+    DealSignalOut,
+    DealUpdateRequest,
+    MeetingOut,
+)
 from app.signals import repository as signals_repository
 from app.signals import utils as signals_utils
 from app.signals.models import Signal
@@ -63,6 +73,39 @@ def get_deal(session: Session, user_id: UUID, deal_id: UUID) -> DealOut:
     viewer = auth_repository.get_user(session, user_id)
     deal, signal, org_name = repository.get_deal_row(session, deal_id)
     return _deal_out(deal, signal, org_name, viewer)
+
+
+def update_deal(session: Session, user_id: UUID, deal_id: UUID, request: DealUpdateRequest) -> DealOut:
+    """담당자 본인이 보낸 키만 고치기"""
+    deal = repository.get_deal_for_update(session, deal_id)
+    if deal.owner_id != user_id:
+        raise ForbiddenError()
+
+    if request.stage is not None and request.stage != deal.stage:
+        if deal.stage == DealStage.CLOSED:
+            raise ClosedDealStageError()
+        deal.stage = request.stage
+        deal.stage_changed_at = clock.now_utc()
+        repository.save_stage_history(session, deal, user_id)
+    if "target_product" in request.model_fields_set:
+        deal.target_product = request.target_product or None
+    if request.meeting is not None:
+        deal.meeting_at = request.meeting.at
+        if not request.meeting.scheduled:
+            _set_contact(deal, None)
+    if "contact" in request.model_fields_set:
+        if request.contact is not None and deal.meeting_at is None:
+            raise ContactRequiresMeetingError()
+        _set_contact(deal, request.contact)
+    session.flush()
+    return get_deal(session, user_id, deal_id)
+
+
+def _set_contact(deal: Deal, contact: ContactRequest | None) -> None:
+    """연락처 세 칸을 채우거나 지우기"""
+    deal.contact_name = contact.name or None if contact else None
+    deal.contact_email = contact.email if contact else None
+    deal.contact_phone = contact.phone if contact else None
 
 
 def _deal_out(deal: Deal, signal: Signal, org_name: str | None, viewer: User) -> DealOut:

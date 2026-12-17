@@ -1031,7 +1031,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | targetProduct | string | N | 100자 이하 | 자유 입력 |
 | stage | string | N | 5절 `dealStage` 중 `closed`를 뺀 값 | 순서 건너뛰기·되돌리기 허용 `초안`. 종결은 4.19로만 한다 `초안` |
 | meeting.scheduled | boolean | N | `meeting`을 보내면 필수 | 잡힘/안 잡힘 |
-| meeting.at | string | N | ISO 8601 UTC | 미팅 일시 |
+| meeting.at | string | N | ISO 8601 UTC. `scheduled=true`면 필수 `초안` | 미팅 일시 |
 | contact.name | string | N | 50자 이하 | 상대 담당자 이름 |
 | contact.email | string | N | 이메일 형식 | `phone`과 둘 중 하나 이상 |
 | contact.phone | string | N | 숫자·하이픈 20자 이하 | `email`과 둘 중 하나 이상 |
@@ -1045,6 +1045,9 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 5. 연락처는 로그와 평가 데이터셋에 남기지 않는다.
 6. `stage`에 `closed`를 보내거나, 결과가 입력된 건(`stage=closed`)의 `stage`를 바꾸려 하면 400 `INVALID_REQUEST` `초안`. 종결은 결과 기록(4.19)으로만 된다.
 7. 단계가 바뀔 때마다 변경 이력(어느 단계로, 언제)을 저장한다. 담당 지정(4.11)과 결과 기록(4.19)으로 바뀌는 단계도 같이 남긴다. 관리자 API의 단계별 진입일(4.32)과 정체 건수(4.31)가 이 이력을 쓴다.
+8. `meeting.scheduled=true`면 `meeting.at`이 있어야 하고, `false`면 `at`을 보내지 않는다. 어긋나면 400 `INVALID_REQUEST` `초안`. 저장하는 값이 미팅 일시 하나라서 일시 없는 "잡힘"은 표현하지 못한다.
+9. `targetProduct`와 `contact`는 `null`을 보내면 지운다. `stage`와 `meeting`의 `null`은 보내지 않은 것과 같다 `초안`.
+10. 같은 단계를 다시 보내면 이력을 쌓지 않는다.
 
 **응답** 200 — 4.17과 같은 스키마(수정된 건 전체).
 

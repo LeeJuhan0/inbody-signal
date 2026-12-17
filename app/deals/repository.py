@@ -22,6 +22,21 @@ def save_deal(session: Session, signal_id: UUID, owner: User, claimed_at: dateti
     return deal
 
 
+def save_stage_history(session: Session, deal: Deal, changed_by_id: UUID) -> None:
+    """바뀐 단계의 진입 기록 저장"""
+    session.add(
+        DealStageHistory(deal_id=deal.id, stage=deal.stage, entered_at=deal.stage_changed_at, changed_by_id=changed_by_id)
+    )
+
+
+def get_deal_for_update(session: Session, deal_id: UUID) -> Deal:
+    """영업 건 잠금 조회, 없으면 예외"""
+    deal = session.scalars(select(Deal).where(Deal.id == deal_id).with_for_update()).one_or_none()
+    if deal is None:
+        raise DealNotFoundError()
+    return deal
+
+
 def _with_filters[T: tuple](
     statement: Select[T], owner_id: UUID | None, stage: DealStage | None, is_closed: bool | None
 ) -> Select[T]:
