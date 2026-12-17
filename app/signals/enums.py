@@ -19,7 +19,7 @@ class AnalysisStatus(StrEnum):
 
 
 class Tier(StrEnum):
-    """피드 단계 지금 연락 지켜보기 내려간 것"""
+    """피드 단계 지금 연락 지켜보기 보류"""
 
     NOW = "now"
     WATCH = "watch"
@@ -27,11 +27,12 @@ class Tier(StrEnum):
 
 
 class LoweredReason(StrEnum):
-    """내려간 사유 무관 발주됨 개소 후"""
+    """보류 사유 무관 발주됨 개소 후 담당자 보류"""
 
     IRRELEVANT = "irrelevant"
     ALREADY_ORDERED = "already_ordered"
     POST_OPENING = "post_opening"
+    HELD = "held"
 
 
 class EvalLabel(StrEnum):
