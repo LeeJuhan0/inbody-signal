@@ -294,6 +294,14 @@ class DatasetOut(CamelModel):
     fed_back_rows: int
 
 
+class ClusteringOut(CamelModel):
+    """자동 묶기 횟수와 사람이 고친 횟수"""
+
+    auto_count: int
+    merge_count: int
+    split_count: int
+
+
 class EvaluationOut(CamelModel):
     """판정 품질 지표"""
 
@@ -302,6 +310,7 @@ class EvaluationOut(CamelModel):
     low_sample: bool
     rule_filter: RuleFilterOut
     similarity: SimilarityOut
+    clustering: ClusteringOut
     dataset: DatasetOut
 
 
