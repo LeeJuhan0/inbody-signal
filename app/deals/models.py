@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Uuid
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.auth.models import User
@@ -28,6 +28,7 @@ class Deal(Base):
     contact_phone: Mapped[str | None] = mapped_column(String(30))
     claimed_tier: Mapped[Tier | None] = mapped_column(enum_type(Tier, "tier"))
     claimed_lowered_reason: Mapped[LoweredReason | None] = mapped_column(enum_type(LoweredReason, "lowered_reason"))
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
     owner: Mapped[User] = relationship(lazy="raise")
     result: Mapped["DealResult | None"] = relationship(lazy="raise")
