@@ -39,6 +39,7 @@ def test_문의함은_열린_문의를_최신순으로_주고_내용은_싣지_�
         "authorName": "홍길동",
         "createdAt": data["items"][0]["createdAt"],
         "status": "open",
+        "version": 1,
     }
     assert data["page"] == {"page": 1, "size": 20, "totalItems": 2, "totalPages": 1}
     assert "빈 화면" not in response.text

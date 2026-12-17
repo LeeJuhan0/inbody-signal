@@ -1,9 +1,13 @@
+import re
 from collections.abc import Callable
 from datetime import date, timedelta
+from typing import Any
 from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
+from sqlalchemy import select
 
 from app.auth import utils
 from app.auth.enums import IdentityProvider
@@ -13,6 +17,7 @@ from app.bids.models import BidNotice, SignalProcurement
 from app.core import clock, ids
 from app.core.config import get_settings
 from app.deals.models import Deal
+from app.inquiries.models import Inquiry
 from app.main import create_app
 from app.signals.enums import AnalysisStatus, TopicType
 from app.signals.models import Comment, Signal, SignalAnalysis, SignalChunk, SignalMark
@@ -21,10 +26,27 @@ from tests import database
 TEST_PASSWORD = "correct-horse-battery"
 
 
+_VERSIONED_URL = re.compile(r"^/api/(?:(deals)/([0-9a-f-]{36})(?:/result)?|admin/(inquiries)/([0-9a-f-]{36}))$")
+
+
+class _CurrentVersionClient(TestClient):
+    """버전을 안 실은 수정 요청에 지금 버전을 채워 보내는 클라이언트"""
+
+    def request(self, method: str, url: str, **kwargs: Any) -> Response:
+        """낙관 락 대상 주소면 DB 의 현재 버전을 본문에 넣는다"""
+        body = kwargs.get("json")
+        matched = _VERSIONED_URL.match(str(url))
+        if method in ("PATCH", "POST") and matched and isinstance(body, dict) and "version" not in body:
+            model, row_id = (Deal, matched[2]) if matched[1] else (Inquiry, matched[4])
+            with database.transaction() as session:
+                kwargs["json"] = {**body, "version": session.scalar(select(model.version).where(model.id == row_id)) or 1}
+        return super().request(method, url, **kwargs)
+
+
 @pytest.fixture
 def client() -> TestClient:
     """앱 전체를 붙인 테스트 클라이언트"""
-    return TestClient(create_app())
+    return _CurrentVersionClient(create_app())
 
 
 @pytest.fixture
