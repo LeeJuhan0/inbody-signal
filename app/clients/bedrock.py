@@ -8,7 +8,7 @@ from anthropic import AsyncAnthropicBedrock
 
 from app.core.config import get_settings
 
-_EMBEDDING_MODEL = "amazon.titan-embed-text-v2:0"
+EMBEDDING_MODEL = "amazon.titan-embed-text-v2:0"
 _EMBEDDING_DIMENSIONS = 1024
 _MAX_OUTPUT_TOKENS = 2000
 
@@ -55,5 +55,5 @@ def _embed_all(texts: list[str]) -> list[list[float]]:
 def _embed_one(text: str) -> list[float]:
     """Titan 임베딩 호출 한 번"""
     body = json.dumps({"inputText": text, "dimensions": _EMBEDDING_DIMENSIONS, "normalize": True})
-    response = _runtime().invoke_model(modelId=_EMBEDDING_MODEL, body=body)
+    response = _runtime().invoke_model(modelId=EMBEDDING_MODEL, body=body)
     return json.loads(response["body"].read())["embedding"]

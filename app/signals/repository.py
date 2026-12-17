@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, delete, func, select
+from sqlalchemy import Select, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
@@ -22,6 +22,7 @@ from app.signals.models import (
     SignalMark,
     SignalRestore,
     SignalSimilarCase,
+    SimEval,
 )
 
 
@@ -230,6 +231,11 @@ async def save_imported_eval(
     return None
 
 
+def _chunk_of_eval() -> Any:
+    """평가 데이터 자신의 청크이거나 그 기사의 청크인 조건"""
+    return or_(SignalChunk.signal_eval_id == SignalEval.id, SignalChunk.signal_id == SignalEval.signal_id)
+
+
 async def get_signal_by_url(session: AsyncSession, article_url: str) -> Signal | None:
     """기사 주소로 기사 조회"""
     return (await session.scalars(select(Signal).where(Signal.article_url == article_url))).one_or_none()
@@ -268,8 +274,8 @@ async def save_analysis(
 async def list_eval_embeddings(session: AsyncSession, excluded_url: str) -> dict[UUID, list[list[float]]]:
     """평가 데이터의 사례별 청크 임베딩, 같은 기사는 제외"""
     statement = (
-        select(SignalChunk.signal_eval_id, SignalChunk.embedding)
-        .join(SignalEval, SignalEval.id == SignalChunk.signal_eval_id)
+        select(SignalEval.id, SignalChunk.embedding)
+        .join(SignalChunk, _chunk_of_eval())
         .where(
             SignalChunk.embedding.is_not(None),
             SignalChunk.slot.in_(utils.CHUNK_SLOTS),
@@ -315,3 +321,33 @@ async def count_submissions_since(session: AsyncSession, user_id: UUID, since: d
     """사용자가 그 시각 뒤에 넣은 기사 수"""
     statement = select(func.count()).where(Signal.submitted_by_id == user_id, Signal.created_at > since)
     return await session.scalar(statement) or 0
+
+
+async def list_eval_labels(session: AsyncSession) -> list[tuple[UUID, Any]]:
+    """평가 데이터의 id 와 라벨을 발행일 주소 순으로"""
+    statement = select(SignalEval.id, SignalEval.label).order_by(SignalEval.published_at, SignalEval.article_url)
+    return [(case_id, label) for case_id, label in await session.execute(statement)]
+
+
+async def list_eval_slot_similarities(session: AsyncSession) -> list[tuple[UUID, UUID, float]]:
+    """사례 쌍과 칸마다 가장 가까운 청크의 코사인 유사도"""
+    owned = (
+        select(SignalEval.id.label("case_id"), SignalChunk.slot, SignalChunk.embedding)
+        .join(SignalChunk, _chunk_of_eval())
+        .where(SignalChunk.embedding.is_not(None), SignalChunk.slot.in_(utils.CHUNK_SLOTS))
+    )
+    left, right = owned.cte("left_chunks"), owned.cte("right_chunks")
+    similarity = func.max(1 - left.c.embedding.cosine_distance(right.c.embedding))
+    statement = (
+        select(left.c.case_id, right.c.case_id, similarity)
+        .join(right, left.c.case_id != right.c.case_id)
+        .group_by(left.c.case_id, right.c.case_id, left.c.slot)
+    )
+    return [(case_id, other_id, value) for case_id, other_id, value in await session.execute(statement)]
+
+
+async def save_sim_eval(session: AsyncSession, values: dict[str, Any]) -> None:
+    """참고 사례 검색 평가 실행 한 번 저장"""
+    session.add(SimEval(**values))
+    await session.flush()
+    return None
