@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Select, delete, func, select
@@ -202,4 +203,23 @@ def delete_signal_eval(session: Session, signal_eval: SignalEval) -> None:
     session.execute(delete(SignalChunk).where(SignalChunk.signal_eval_id == signal_eval.id))
     session.delete(signal_eval)
     session.flush()
+    return None
+
+
+def list_eval_urls(session: Session) -> set[str]:
+    """평가 데이터에 이미 있는 기사 주소"""
+    return set(session.scalars(select(SignalEval.article_url)))
+
+
+def save_imported_eval(
+    session: Session, values: dict[str, Any], chunks: list[tuple[str, str, list[float] | None]]
+) -> None:
+    """가져온 평가 데이터 행과 청크 저장"""
+    signal_eval = SignalEval(**values)
+    session.add(signal_eval)
+    session.flush()
+    session.add_all(
+        SignalChunk(signal_eval_id=signal_eval.id, slot=slot, text=text, embedding=embedding)
+        for slot, text, embedding in chunks
+    )
     return None
