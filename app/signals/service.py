@@ -12,7 +12,7 @@ from app.bids import repository as bids_repository
 from app.bids.enums import ProcurementStatus
 from app.bids.models import BidNotice
 from app.clients import article as article_client
-from app.clients import bedrock
+from app.clients import bedrock, naver
 from app.core import clock
 from app.core.config import get_settings
 from app.core.exceptions import ForbiddenError, RateLimitedError
@@ -397,7 +397,7 @@ async def import_research_evals(
     return len(new_rows)
 
 
-async def submit_signal(session: AsyncSession, user_id: UUID, request: SignalSubmitRequest) -> tuple[UUID, bool]:
+async def submit_signal(session: AsyncSession, user_id: UUID | None, request: SignalSubmitRequest) -> tuple[UUID, bool]:
     """기사 접수, 기사 id 와 발행일을 아는지 여부"""
     values = await _article_values(request)
     known = await repository.get_signal_by_url(session, request.url)
@@ -405,7 +405,7 @@ async def submit_signal(session: AsyncSession, user_id: UUID, request: SignalSub
         raise SignalDuplicateError(known.id)
     published_at = values["published_at"]
     values["published_at"] = published_at or clock.today_kst()
-    if await repository.count_submissions_since(session, user_id, _a_minute_ago()) >= _SUBMISSIONS_PER_MINUTE:
+    if user_id and await repository.count_submissions_since(session, user_id, _a_minute_ago()) >= _SUBMISSIONS_PER_MINUTE:
         raise RateLimitedError()
     if known is None:
         signal_id = await repository.insert_signal(session, values | {"article_url": request.url, "submitted_by_id": user_id})
@@ -421,6 +421,30 @@ async def submit_signal(session: AsyncSession, user_id: UUID, request: SignalSub
     signal.analysis_status = AnalysisStatus.ANALYZING
     signal.updated_at = clock.now_utc()
     return signal.id, published_at is not None
+
+
+async def search_news(limit: int) -> list[str]:
+    """시설 유형 검색어마다 최신 기사 주소를 모아 중복 없이"""
+    urls: dict[str, None] = {}
+    for keyword in utils.NEWS_KEYWORDS:
+        for url in await naver.search_news(keyword, limit):
+            if utils.is_article_url(url):
+                urls.setdefault(url)
+    return list(urls)
+
+
+async def list_new_urls(session: AsyncSession, urls: list[str]) -> list[str]:
+    """아직 저장하지 않은 기사 주소만"""
+    known = await repository.list_known_urls(session, urls)
+    return [url for url in urls if url not in known]
+
+
+async def collect_article(session: AsyncSession, url: str) -> tuple[UUID, bool] | None:
+    """수집한 기사 접수, 중복이거나 수집 실패면 None"""
+    try:
+        return await submit_signal(session, None, SignalSubmitRequest(url=url))
+    except (SignalDuplicateError, ArticleFetchFailedError):
+        return None
 
 
 async def get_analysis(session: AsyncSession, user_id: UUID, signal_id: UUID) -> AnalysisOut:

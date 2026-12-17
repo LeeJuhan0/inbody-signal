@@ -129,6 +129,8 @@ def research_eval_values(row: Mapping[str, Any]) -> dict[str, Any]:
 
 CHUNK_SLOTS = ("budget_amount", "budget_stage", "need", "timeline", "summary")
 ANALYSIS_STALE_MINUTES = 5
+NEWS_KEYWORDS = ("치유의 숲", "산림치유원", "건강생활지원센터", "주민건강센터", "체력인증센터", "헬스케어센터")
+_ARTICLE_URL = re.compile(r"https?://\S{1,990}")
 SIMILAR_CASE_WEIGHT = 0.2
 _TEST_RATIO = 0.3
 _NEIGHBOR_COUNT = 3
@@ -349,3 +351,8 @@ def _predict(
         if labels[other] != EvalLabel.IRRELEVANT or threshold == 0.0:
             votes[labels[other]] += scores.get((case_id, other), 0.0)
     return votes.most_common(1)[0][0] if votes else EvalLabel.IRRELEVANT
+
+
+def is_article_url(url: str) -> bool:
+    """기사 넣기가 받는 형식의 주소인지"""
+    return _ARTICLE_URL.fullmatch(url) is not None

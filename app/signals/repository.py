@@ -241,6 +241,11 @@ async def get_signal_by_url(session: AsyncSession, article_url: str) -> Signal |
     return (await session.scalars(select(Signal).where(Signal.article_url == article_url))).one_or_none()
 
 
+async def list_known_urls(session: AsyncSession, urls: list[str]) -> set[str]:
+    """주어진 주소 가운데 이미 저장된 기사 주소"""
+    return set(await session.scalars(select(Signal.article_url).where(Signal.article_url.in_(urls))))
+
+
 async def insert_signal(session: AsyncSession, values: dict[str, Any]) -> UUID | None:
     """새 기사 저장, 주소가 이미 있으면 None"""
     statement = insert(Signal).values(**values).on_conflict_do_nothing(index_elements=["article_url"])

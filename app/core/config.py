@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     aws_profile: str | None = None
     bedrock_claude_model: str = "global.anthropic.claude-sonnet-4-6"
     data_go_kr_key: str = ""
+    naver_client_id: str = ""
+    naver_client_secret: str = ""
 
 
 @lru_cache
