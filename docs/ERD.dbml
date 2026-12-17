@@ -348,6 +348,8 @@ Table deals {
   contact_name varchar(50) [note: '상대 담당자 이름 개인정보']
   contact_email varchar(255) [note: '상대 담당자 이메일 개인정보']
   contact_phone varchar(30) [note: '상대 담당자 전화 개인정보']
+  claimed_tier tier [note: '담당 지정 직전의 판정 단계. 칸 추가 전의 건은 비움']
+  claimed_lowered_reason lowered_reason [note: '담당 지정 직전의 내려간 사유']
   created_at timestamptz [not null, note: '담당 지정 시각']
   updated_at timestamptz [not null, note: '수정 시각']
 

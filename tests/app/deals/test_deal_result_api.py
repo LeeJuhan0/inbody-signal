@@ -38,7 +38,8 @@ def _eval_chunk_slots(signal_eval_id: UUID) -> list[str]:
 def test_기관이_구매했으면_종결되고_양성_평가_행과_청크가_생긴다(
     client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
 ):
-    signal_id = make_signal(owner_id=_user_id_of(auth_headers), chunks={"budget": "예산 30억", "open": "8월 준공"})
+    signal_id = make_signal(chunks={"budget": "예산 30억", "open": "8월 준공"})
+    client.post(f"/api/signals/{signal_id}/claim", headers=auth_headers)
     deal_id = _deal_id_of(signal_id)
 
     response = client.post(f"/api/deals/{deal_id}/result", json=BOUGHT, headers=auth_headers)
@@ -52,7 +53,7 @@ def test_기관이_구매했으면_종결되고_양성_평가_행과_청크가_�
     row = _evals()[0]
     assert (row.signal_id, row.label, row.label_source) == (signal_id, EvalLabel.POSITIVE, LabelSource.DEAL_RESULT)
     assert (row.purchase_route, row.bid_notice_no) == (PurchaseRoute.BID, "R26BK01710909-000")
-    assert (row.article_title, row.org_name, row.predicted_tier) == ("치유의 숲 조성", "예시시", Tier.WATCH)
+    assert (row.article_title, row.org_name, row.predicted_tier) == ("치유의 숲 조성", "예시시", Tier.NOW)
     assert _eval_chunk_slots(row.id) == ["budget", "open"]
     with postgres.transaction() as session:
         stages = session.scalars(select(DealStageHistory.stage).where(DealStageHistory.deal_id == deal_id)).all()

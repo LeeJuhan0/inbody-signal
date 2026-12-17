@@ -8,14 +8,29 @@ from app.auth.models import User
 from app.deals.exceptions import DealNotFoundError
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.models import Deal, DealResult, DealStageHistory
+from app.signals.enums import LoweredReason, Tier
 from app.signals.models import Signal, SignalAnalysis
 
 type DealRow = tuple[Deal, Signal, str | None]
 
 
-def save_deal(session: Session, signal_id: UUID, owner: User, claimed_at: datetime) -> Deal:
+def save_deal(
+    session: Session,
+    signal_id: UUID,
+    owner: User,
+    claimed_at: datetime,
+    claimed_tier: Tier,
+    claimed_lowered_reason: LoweredReason | None,
+) -> Deal:
     """첫 단계의 영업 건과 단계 진입 기록 저장"""
-    deal = Deal(signal_id=signal_id, owner=owner, stage=DealStage.ASSIGNED, stage_changed_at=claimed_at)
+    deal = Deal(
+        signal_id=signal_id,
+        owner=owner,
+        stage=DealStage.ASSIGNED,
+        stage_changed_at=claimed_at,
+        claimed_tier=claimed_tier,
+        claimed_lowered_reason=claimed_lowered_reason,
+    )
     session.add(deal)
     session.flush()
     session.add(DealStageHistory(deal_id=deal.id, stage=deal.stage, entered_at=claimed_at, changed_by_id=owner.id))

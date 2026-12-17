@@ -11,7 +11,7 @@ from app.core import clock, ids
 from app.core.config import get_settings
 from app.deals.enums import DealStage
 from app.deals.models import Deal, DealStageHistory
-from app.signals.enums import TopicType
+from app.signals.enums import Tier, TopicType
 
 
 def _url(signal_id: UUID) -> str:
@@ -55,6 +55,7 @@ def test_맡으면_201이고_영업_건이_첫_단계로_생긴다(
     assert (deal.signal_id, deal.owner_id, deal.stage) == (signal_id, me, DealStage.ASSIGNED)
     assert (history.deal_id, history.stage, history.changed_by_id) == (deal.id, DealStage.ASSIGNED, me)
     assert history.entered_at == deal.stage_changed_at
+    assert (deal.claimed_tier, deal.claimed_lowered_reason) == (Tier.NOW, None)
 
 
 def test_맡은_기사는_지금_연락에서_지켜보기로_옮겨진다(

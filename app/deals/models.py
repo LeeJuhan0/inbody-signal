@@ -8,6 +8,7 @@ from app.auth.models import User
 from app.core import ids
 from app.core.orm import Base, enum_type
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
+from app.signals.enums import LoweredReason, Tier
 
 
 class Deal(Base):
@@ -25,6 +26,8 @@ class Deal(Base):
     contact_name: Mapped[str | None] = mapped_column(String(50))
     contact_email: Mapped[str | None] = mapped_column(String(255))
     contact_phone: Mapped[str | None] = mapped_column(String(30))
+    claimed_tier: Mapped[Tier | None] = mapped_column(enum_type(Tier, "tier"))
+    claimed_lowered_reason: Mapped[LoweredReason | None] = mapped_column(enum_type(LoweredReason, "lowered_reason"))
 
     owner: Mapped[User] = relationship(lazy="raise")
     result: Mapped["DealResult | None"] = relationship(lazy="raise")
