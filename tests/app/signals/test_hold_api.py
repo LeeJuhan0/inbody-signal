@@ -54,7 +54,7 @@ def test_이미_보류_탭에_있는_기사는_409이고_로그인이_없으면_
 
     again, lowered = _hold(client, auth_headers, held), _hold(client, auth_headers, operating)
 
-    assert (again.status_code, again.json()["error"]["code"]) == (409, "SIGNAL_NOT_HOLDABLE")
+    assert (again.status_code, again.json()["error"]["code"]) == (409, "SIGNAL_ALREADY_IN_TIER")
     assert lowered.status_code == 409
     assert client.post(f"/api/signals/{held}/hold").status_code == 401
 
@@ -67,4 +67,41 @@ def test_묶음의_한_기사를_보류하면_묶음_전체가_보류_탭으로_
 
     _hold(client, auth_headers, first)
 
+    assert _counts(client, auth_headers) == {"now": 0, "watch": 0, "lowered": 1}
+
+
+def test_지켜보기나_보류의_기사를_지금_연락으로_올리고_되돌릴_수_있다(
+    client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
+):
+    watch, operating = make_signal(days_until_open=None), make_signal(topic_type=TopicType.OPERATING)
+
+    responses = [client.post(f"/api/signals/{signal_id}/promote", headers=auth_headers) for signal_id in (watch, operating)]
+
+    assert responses[0].json()["data"] == {
+        "signalId": str(watch),
+        "tier": "now",
+        "tierReason": "담당자가 올림: 홍길동",
+        "loweredReason": None,
+    }
+    assert _counts(client, auth_headers) == {"now": 2, "watch": 0, "lowered": 0}
+    card = client.get(f"/api/signals/{watch}", headers=auth_headers).json()["data"]
+    assert card["overridden"] is True
+    again = client.post(f"/api/signals/{watch}/promote", headers=auth_headers)
+    assert (again.status_code, again.json()["error"]["code"]) == (409, "SIGNAL_ALREADY_IN_TIER")
+
+    for signal_id in (watch, operating):
+        client.post(f"/api/signals/{signal_id}/restore", headers=auth_headers)
+
+    assert _counts(client, auth_headers) == {"now": 0, "watch": 1, "lowered": 1}
+
+
+def test_올린_기사를_보류하면_보류가_올리기를_대신한다(
+    client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
+):
+    signal_id = make_signal(days_until_open=None)
+    client.post(f"/api/signals/{signal_id}/promote", headers=auth_headers)
+
+    response = _hold(client, auth_headers, signal_id)
+
+    assert response.json()["data"]["loweredReason"] == "held"
     assert _counts(client, auth_headers) == {"now": 0, "watch": 0, "lowered": 1}
