@@ -53,6 +53,7 @@ poetry run pytest
 | `ALLOWED_ORIGINS` | 쿠키를 쓰는 API(재발급, 로그아웃)를 부를 수 있는 화면 주소. 쉼표로 구분 |
 | `TEST_DATABASE_URL` | 테스트용 데이터베이스 주소. 없으면 로컬 기본값을 쓴다 |
 | `DATA_GO_KR_KEY` | 공공데이터포털 인증키(Decoding). 입찰공고 수집(`scripts/collect_bids.py`)이 쓴다 |
+| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | NAVER API HUB 뉴스 검색 키. 뉴스 수집(`scripts/collect_news.py`)이 쓴다 |
 
 ## 문서
 
