@@ -48,8 +48,15 @@ class Signal(Base):
 
     analysis: Mapped["SignalAnalysis | None"] = relationship(lazy="raise")
     restore: Mapped["SignalRestore | None"] = relationship(lazy="raise")
+    hold: Mapped["SignalHold | None"] = relationship(lazy="raise")
     procurement: Mapped[SignalProcurement | None] = relationship(lazy="raise")
     deal: Mapped[Deal | None] = relationship(lazy="raise")
+
+    def judge_feed_tier(self, today: date, now_window_months: int) -> TierJudgment:
+        """담당자 보류를 먼저 본 피드 단계 판정"""
+        if self.hold is not None:
+            return TierJudgment(Tier.LOWERED, LoweredReason.HELD, f"담당자 보류: {self.hold.held_by.name}")
+        return self.judge_tier(today, now_window_months)
 
     def judge_tier(self, today: date, now_window_months: int) -> TierJudgment:
         """오늘 기준 단계와 사유 문구 판정"""
@@ -126,6 +133,17 @@ class SignalRestore(Base):
 
     signal_id: Mapped[UUID] = mapped_column(ForeignKey("signals.id"), primary_key=True)
     restored_by_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+
+
+class SignalHold(Base):
+    """담당자가 기사를 보류로 내린 기록"""
+
+    __tablename__ = "signal_holds"
+
+    signal_id: Mapped[UUID] = mapped_column(ForeignKey("signals.id"), primary_key=True)
+    held_by_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+
+    held_by: Mapped[User] = relationship(lazy="raise")
 
 
 class SignalEval(Base):
