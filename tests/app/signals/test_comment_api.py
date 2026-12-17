@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core import ids
+from tests.app.deals.test_claim_api import _headers_of
 
 
 def _url(signal_id: UUID) -> str:
@@ -133,3 +134,18 @@ def test_토큰이_없으면_401이다(client: TestClient, method: str, path: st
     response = client.request(method, path.format(id=ids.new_id()), json={"content": "댓글"})
 
     assert response.status_code == 401
+
+
+def test_한_사용자가_1분에_댓글을_20개_넘게_달면_429이고_다른_사용자는_달_수_있다(
+    client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID], make_user: Callable[..., UUID]
+):
+    url = f"/api/signals/{make_signal()}/comments"
+    for _ in range(20):
+        client.post(url, json={"content": "확인했습니다"}, headers=auth_headers)
+
+    limited = client.post(url, json={"content": "확인했습니다"}, headers=auth_headers)
+    other = client.post(url, json={"content": "확인했습니다"}, headers=_headers_of(make_user("kim")))
+
+    assert (limited.status_code, limited.json()["error"]["code"]) == (429, "RATE_LIMITED")
+    assert limited.headers["Retry-After"] == "60"
+    assert other.status_code == 201

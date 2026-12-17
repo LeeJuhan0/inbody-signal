@@ -44,3 +44,13 @@ class VersionConflictError(DomainError):
             message="다른 사람이 먼저 고쳤습니다. 새로 불러온 뒤 다시 시도해 주세요.",
             details={"currentVersion": current_version},
         )
+
+
+class RateLimitedError(DomainError):
+    """사용자별 분당 상한 초과, 429"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=429, code="RATE_LIMITED", message="요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요."
+        )
+        self.headers = {"Retry-After": "60"}

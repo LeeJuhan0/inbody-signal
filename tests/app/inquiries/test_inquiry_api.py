@@ -63,3 +63,14 @@ def test_제목_100자와_내용_2000자는_접수된다(client: TestClient, aut
 
 def test_토큰이_없으면_401이다(client: TestClient):
     assert client.post(_URL, json=_BODY).status_code == 401
+
+
+def test_한_사용자가_1분에_문의를_3건_넘게_보내면_429이고_저장하지_않는다(client: TestClient, auth_headers: dict[str, str]):
+    for _ in range(3):
+        client.post("/api/inquiries", json=_BODY, headers=auth_headers)
+
+    limited = client.post("/api/inquiries", json=_BODY, headers=auth_headers)
+
+    assert (limited.status_code, limited.json()["error"]["code"]) == (429, "RATE_LIMITED")
+    assert limited.headers["Retry-After"] == "60"
+    assert len(_saved()) == 3

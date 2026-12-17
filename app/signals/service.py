@@ -1,7 +1,7 @@
 import asyncio
 from collections import Counter
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -15,7 +15,7 @@ from app.clients import article as article_client
 from app.clients import bedrock
 from app.core import clock
 from app.core.config import get_settings
-from app.core.exceptions import ForbiddenError
+from app.core.exceptions import ForbiddenError, RateLimitedError
 from app.core.schemas import ListData, PageOut, UserRefOut
 from app.organizations import repository as organizations_repository
 from app.organizations import utils as organizations_utils
@@ -56,6 +56,8 @@ from app.signals.schemas import (
 )
 
 _SIMILAR_CASE_COUNT = 3
+_COMMENTS_PER_MINUTE = 20
+_SUBMISSIONS_PER_MINUTE = 5
 
 
 async def list_feed(session: AsyncSession, user_id: UUID, tier: Tier, facility_type: str | None, page: int, size: int) -> FeedData:
@@ -233,6 +235,8 @@ async def list_comments(session: AsyncSession, user_id: UUID, signal_id: UUID, p
 async def create_comment(session: AsyncSession, user_id: UUID, signal_id: UUID, request: CommentRequest) -> CommentOut:
     """로그인 사용자의 댓글 등록"""
     signal = await repository.get_signal(session, signal_id)
+    if await repository.count_comments_since(session, user_id, _a_minute_ago()) >= _COMMENTS_PER_MINUTE:
+        raise RateLimitedError()
     author = await auth_repository.get_user(session, user_id)
     comment = await repository.save_comment(session, signal.id, author.id, request.content)
     return _comment_out(comment, author.name, user_id)
@@ -399,6 +403,8 @@ async def submit_signal(session: AsyncSession, user_id: UUID, request: SignalSub
         raise SignalDuplicateError(known.id)
     published_at = values["published_at"]
     values["published_at"] = published_at or clock.today_kst()
+    if await repository.count_submissions_since(session, user_id, _a_minute_ago()) >= _SUBMISSIONS_PER_MINUTE:
+        raise RateLimitedError()
     if known is None:
         signal_id = await repository.insert_signal(session, values | {"article_url": request.url, "submitted_by_id": user_id})
         if signal_id is None:
@@ -490,3 +496,8 @@ async def _article_values(request: SignalSubmitRequest) -> dict[str, Any]:
 def _is_reanalyzable(signal: Signal) -> bool:
     """실패했거나 분석이 멈춰 다시 받을 수 있는 기사인지"""
     return utils.is_reanalyzable(signal.analysis_status, signal.updated_at, clock.now_utc())
+
+
+def _a_minute_ago() -> datetime:
+    """분당 상한을 셀 기준 시각"""
+    return clock.now_utc() - timedelta(minutes=1)

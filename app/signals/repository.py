@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -303,3 +303,15 @@ async def list_match_inputs(
     if signal_id is not None:
         statement = statement.where(Signal.id == signal_id)
     return [tuple(row) for row in await session.execute(statement.order_by(Signal.id))]
+
+
+async def count_comments_since(session: AsyncSession, author_id: UUID, since: datetime) -> int:
+    """사용자가 그 시각 뒤에 단 댓글 수"""
+    statement = select(func.count()).where(Comment.author_id == author_id, Comment.created_at > since)
+    return await session.scalar(statement) or 0
+
+
+async def count_submissions_since(session: AsyncSession, user_id: UUID, since: datetime) -> int:
+    """사용자가 그 시각 뒤에 넣은 기사 수"""
+    statement = select(func.count()).where(Signal.submitted_by_id == user_id, Signal.created_at > since)
+    return await session.scalar(statement) or 0
