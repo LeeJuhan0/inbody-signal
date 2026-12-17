@@ -1,10 +1,10 @@
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
 import jwt
 from fastapi import Depends, Header, Request
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import service as auth_service
 from app.auth import utils
@@ -16,13 +16,13 @@ from app.core.exceptions import TokenExpiredError, UnauthorizedError
 _BEARER_PREFIX = "Bearer "
 
 
-def get_session() -> Iterator[Session]:
+async def get_session() -> AsyncIterator[AsyncSession]:
     """요청 하나에 트랜잭션 하나인 세션"""
-    with postgres.transaction() as session:
+    async with postgres.transaction() as session:
         yield session
 
 
-DbSession = Annotated[Session, Depends(get_session, scope="function")]
+DbSession = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 
 def get_trace_id(request: Request) -> str:
@@ -49,6 +49,6 @@ def get_current_user_id(authorization: str | None = Header(default=None)) -> UUI
         raise UnauthorizedError() from error
 
 
-def get_admin_user_id(session: DbSession, user_id: UUID = Depends(get_current_user_id)) -> UUID:
+async def get_admin_user_id(session: DbSession, user_id: UUID = Depends(get_current_user_id)) -> UUID:
     """관리자 권한 확인 후 사용자 id"""
-    return auth_service.ensure_admin(session, user_id)
+    return await auth_service.ensure_admin(session, user_id)
