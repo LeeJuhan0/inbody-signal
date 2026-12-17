@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from typing import Any
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from uuid import UUID
@@ -12,7 +13,7 @@ from app.auth.enums import UserRole
 from app.auth.models import RefreshToken, User
 from app.deals.models import Deal, DealResult
 from app.main import create_app
-from app.signals.models import SignalEval
+from app.signals.models import Signal, SignalAnalysis, SignalEval
 from tests import database
 from tests.app.conftest import TEST_PASSWORD
 from tests.app.deals.test_claim_api import _headers_of
@@ -142,3 +143,17 @@ def test_같은_Refresh로_동시에_재발급하면_한_번만_새_토큰이_�
 
     assert _codes(responses) == ["200"] + ["401 REFRESH_TOKEN_INVALID"] * 3
     assert _count(RefreshToken) == 2
+
+
+def test_같은_기사_주소를_동시에_넣으면_한_건만_접수된다(
+    auth_headers: dict[str, str],
+    analysis: dict[str, Any],
+):
+    body = {"url": "https://news.example.com/articles/1"}
+
+    responses = _at_once([lambda c: c.post("/api/signals", json=body, headers=auth_headers)] * 4)
+
+    accepted = next(r.json()["data"]["signalId"] for r in responses if r.status_code == 202)
+    assert _codes(responses) == ["202"] + ["409 SIGNAL_DUPLICATE"] * 3
+    assert {r.json()["error"]["details"]["signalId"] for r in responses if r.status_code == 409} == {accepted}
+    assert (_count(Signal), _count(SignalAnalysis)) == (1, 1)
