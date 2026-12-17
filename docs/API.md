@@ -1685,6 +1685,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 1. 건수와 금액(`claimedCount`, `closedCount`, `wonCount`, `contractAmountKrw`)은 기간 안에 일어난 일을 센다 — 확정(2026-12-16). 담당 지정은 지정한 날, 종결·계약은 결과를 기록한 날이고 `daily_user_stats`를 더해서 낸다. 중앙값은 기간 안에 담당 지정된 영업 건에서, `openCount`와 `staleCount`는 조회 시점의 영업 건에서 직접 낸다.
 2. 담당 건이 하나도 없는 사용자는 줄에 나오지 않는다.
 3. 담당자 수가 적어 페이지 없이 전부 내린다 `초안`. 정렬은 `claimedCount` 많은 순 → userId.
+4. 날 수는 한국 시간 날짜끼리 뺀다. 같은 날 맡고 같은 날 종결하면 0이다.
 
 **응답** 200
 
@@ -1693,6 +1694,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
   "traceId": "01JF4T8Q2M7X9K3B5N6P0R1S2V",
   "data": {
     "period": { "from": "2026-07-01", "to": "2026-09-28" },
+    "statsUpdatedAt": "2026-09-28T03:00:00Z",
     "staleDays": 30,
     "rows": [
       {
@@ -1732,9 +1734,9 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | staleDays | number | N | `staleCount`에 쓴 기준 일수. 설정값, 기본 30 `초안` |
 | rows[].userId / rows[].name | string | N | 담당자 |
 | rows[].claimedCount | number | N | 기간 안에 이 사람이 담당 지정한 영업 건 수 |
-| rows[].openCount | number | N | 그중 결과가 아직 없는 건수 |
-| rows[].closedCount | number | N | 그중 결과가 기록되어 종결된 건수 |
-| rows[].wonCount | number | N | 그중 `inbodyWon=true`인 건수 |
+| rows[].openCount | number | N | 조회 시점에 이 사람이 맡고 있고 결과가 아직 없는 건수(기간과 무관, 규칙 1) |
+| rows[].closedCount | number | N | 기간 안에 이 사람이 결과를 기록해 종결한 건수 |
+| rows[].wonCount | number | N | 기간 안에 종결한 건 중 `inbodyWon=true`인 건수 |
 | rows[].medianDaysToClaim | number | Y | 기사가 피드에 올라온 날부터 담당 지정일까지 날 수의 중앙값. 대상 건이 0이면 null |
 | rows[].medianDaysToClose | number | Y | 담당 지정일부터 종결일까지 날 수의 중앙값. 종결된 건만 센다. 종결된 건이 0이면 null |
 | rows[].medianLeadDays | number | Y | 나라장터 공고일 − 담당 지정일의 중앙값. 양수면 공고보다 먼저 움직였다. 공고가 확인된 건만 센다. 그런 건이 0이면 null |
@@ -1861,6 +1863,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
   "traceId": "01JF4T8Q2M7X9K3B5N6P0R1S2V",
   "data": {
     "period": { "from": "2026-07-01", "to": "2026-09-28" },
+    "statsUpdatedAt": "2026-09-28T03:00:00Z",
     "leadTime": {
       "medianLeadDays": 21.0,
       "dealsBeforeNotice": { "value": 0.667, "count": 2, "total": 3 }

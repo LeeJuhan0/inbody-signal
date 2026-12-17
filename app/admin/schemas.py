@@ -4,7 +4,8 @@ from uuid import UUID
 
 from pydantic import Field, StringConstraints, model_validator
 
-from app.core.schemas import CamelModel, UserRefOut
+from app.core.schemas import CamelModel, CamelValue, PageOut, UserRefOut
+from app.deals.enums import OrgPurchased, PurchaseRoute
 from app.inquiries.enums import InquiryStatus, InquiryType
 
 
@@ -75,3 +76,136 @@ class OverviewOut(CamelModel):
     open_inquiry_count: int
     won_count: int
     contract_amount_krw: int
+
+
+class RepRowOut(CamelModel):
+    """담당자 한 사람의 처리 현황 한 줄"""
+
+    user_id: UUID
+    name: str
+    claimed_count: int
+    open_count: int
+    closed_count: int
+    won_count: int
+    median_days_to_claim: float | None
+    median_days_to_close: float | None
+    median_lead_days: float | None
+    stale_count: int
+    contract_amount_krw: int
+
+
+class RepsOut(CamelModel):
+    """담당자별 처리 현황 표"""
+
+    period: PeriodOut
+    stats_updated_at: datetime | None
+    stale_days: int
+    rows: list[RepRowOut]
+
+
+class StageDatesOut(CamelModel):
+    """단계마다 처음 들어간 날"""
+
+    assigned: date | None = None
+    contacted: date | None = None
+    meeting: date | None = None
+    quoted: date | None = None
+    awaiting_order: date | None = None
+    closed: date | None = None
+
+
+class ResultSummaryOut(CamelModel):
+    """결과 요약 세 값"""
+
+    inbody_won: bool
+    org_purchased: OrgPurchased
+    purchase_route: Annotated[PurchaseRoute, CamelValue]
+
+
+class RepDealOut(CamelModel):
+    """담당자의 영업 건 한 줄과 단계별 진입일"""
+
+    deal_id: UUID
+    signal_title: str
+    org_name: str | None
+    published_at: date
+    claimed_at: datetime
+    stage_dates: StageDatesOut
+    closed_at: datetime | None
+    notice_date: date | None
+    lead_days: int | None
+    result: ResultSummaryOut | None
+    contract_amount_krw: int | None
+
+
+class RepDealsOut(CamelModel):
+    """한 담당자의 건별 타임라인 한 페이지"""
+
+    user: UserRefOut
+    items: list[RepDealOut]
+    page: PageOut
+
+
+class RatioOut(CamelModel):
+    """분자와 분모, 분모가 0이면 값 없음"""
+
+    value: float | None
+    count: int
+    total: int
+
+
+class LeadTimeOut(CamelModel):
+    """공고보다 얼마나 먼저 움직였는지"""
+
+    median_lead_days: float | None
+    deals_before_notice: RatioOut
+
+
+class AssumptionsOut(CamelModel):
+    """절약 시간 추정에 쓴 가정값"""
+
+    minutes_per_article: int
+
+
+class ScreeningOut(CamelModel):
+    """선별로 줄인 확인 시간의 추정"""
+
+    lowered_count: int
+    estimated_minutes_saved: int
+    formula: str
+    assumptions: AssumptionsOut
+
+
+class FacilityRevenueOut(CamelModel):
+    """시설 유형별 성사 건수와 금액"""
+
+    facility_type: str | None
+    won_count: int
+    contract_amount_krw: int
+
+
+class MonthRevenueOut(CamelModel):
+    """결과를 기록한 달별 성사 건수와 금액"""
+
+    month: str
+    won_count: int
+    contract_amount_krw: int
+
+
+class RevenueOut(CamelModel):
+    """서비스에 기록된 계약 금액"""
+
+    won_count: int
+    contract_amount_krw: int
+    by_facility_type: list[FacilityRevenueOut]
+    by_month: list[MonthRevenueOut]
+
+
+class ImpactOut(CamelModel):
+    """효과 지표 세 묶음"""
+
+    period: PeriodOut
+    stats_updated_at: datetime | None
+    lead_time: LeadTimeOut
+    screening: ScreeningOut
+    revenue: RevenueOut
