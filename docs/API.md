@@ -1594,7 +1594,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 ### 4.29 관리자: 문의 상세 — `GET /admin/inquiries/{inquiryId}`
 
-권한: 관리자(`role=admin`). 문의 1건의 내용과 처리 기록. 문의자 이메일(`authorEmail`)은 이 관리자 API로만 내려간다. 관련 기능: SIG-33.
+권한: 관리자(`role=admin`). 문의 1건의 내용과 처리 기록. 문의자 이메일은 내리지 않는다. 로그인이 아이디·비밀번호라 사용자 표에 이메일이 없다 `초안`. 관련 기능: SIG-33.
 
 ```json
 {
@@ -1605,7 +1605,6 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
     "title": "카드의 공고 링크가 열리지 않습니다",
     "content": "정읍시 카드에서 나라장터 링크를 누르면 빈 화면이 나옵니다.",
     "author": { "userId": "7", "name": "홍길동" },
-    "authorEmail": "user@example.com",
     "createdAt": "2026-07-06T02:00:00Z",
     "status": "open",
     "adminNote": null,
@@ -1622,7 +1621,6 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | title | string | N | 제목 |
 | content | string | N | 내용 |
 | author.userId / author.name | string | N | 문의자 |
-| authorEmail | string | N | 문의자 이메일. 관리자에게만 내려간다 |
 | createdAt | string | N | 작성 시각 |
 | status | string | N | `open` \| `answered`(5절) |
 | adminNote | string | Y | 내부 메모. 문의자에게 보이지 않는다 |
