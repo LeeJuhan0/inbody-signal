@@ -1388,7 +1388,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
     "lowSample": false,
     "ruleFilter": {
       "loweredPrecision": { "value": 0.909, "count": 40, "total": 44 },
-      "missedPreArticles": { "count": 1, "signalIds": ["71"] },
+      "missedPreArticles": { "count": 1, "caseIds": ["71"] },
       "procurementMatch": {
         "positiveFound": { "value": 1.0, "count": 23, "total": 23 },
         "postOpeningAlreadyOrdered": { "value": 0.875, "count": 21, "total": 24 }
@@ -1435,7 +1435,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | ruleFilter.loweredPrecision.count | number | N | 분자: 내려간 기사 중 라벨이 무관이거나 음성·사후기사인 건수(이미 발주 포함) `초안` |
 | ruleFilter.loweredPrecision.total | number | N | 분모: 규칙으로 내려간 기사 수 |
 | ruleFilter.missedPreArticles.count | number | N | 라벨이 양성인데 내려간 건수 |
-| ruleFilter.missedPreArticles.signalIds | string[] | N | 그 기사들의 id. 없으면 빈 배열 |
+| ruleFilter.missedPreArticles.caseIds | string[] | N | 그 평가 데이터 행(사례)의 id. 4.15로 열어 본다. 기존 데이터셋 행은 피드의 기사가 아니라서 기사 id가 없다 `초안`. 없으면 빈 배열 |
 | ruleFilter.procurementMatch.positiveFound.value | number | Y | 분자 `count`(양성 중 같은 시설 공고를 찾은 건수) ÷ 분모 `total`(양성 건수). 분모가 0이면 null |
 | ruleFilter.procurementMatch.positiveFound.count / total | number | N | 위 분자·분모 |
 | ruleFilter.procurementMatch.postOpeningAlreadyOrdered.value | number | Y | 분자 `count`(음성·사후기사 중 조달 대조가 "이미 발주됨"인 건수) ÷ 분모 `total`(음성·사후기사 건수). 분모가 0이면 null |
@@ -1443,7 +1443,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | ruleFilter.restoreCount | number | N | 기간 안에 담당자가 무관을 되돌린(4.9) 건수. 규칙 오판의 대리 지표다 |
 | ruleFilter.topicTypeByLabel[].topicType | string | N | 주제 유형(5절) |
 | ruleFilter.topicTypeByLabel[].positive / negative / irrelevant | number | N | 그 주제 유형의 라벨별 건수(교차표) |
-| similarity.preArticleAuc | number | Y | 성공 유사도로 양성과 음성·발주없음을 가르는 구분력(AUC). 0.5가 무작위다. 계산한 적이 없으면 null. 기간과 무관하게 전체 데이터셋 기준이다. **서비스 판정에는 쓰지 않는다** |
+| similarity.preArticleAuc | number | Y | (지금은 항상 null이다. 값을 저장하는 곳이 없어 평가 스크립트를 만들 때 정한다 `초안`) 성공 유사도로 양성과 음성·발주없음을 가르는 구분력(AUC). 0.5가 무작위다. 계산한 적이 없으면 null. 기간과 무관하게 전체 데이터셋 기준이다. **서비스 판정에는 쓰지 않는다** |
 | similarity.runs[].evaluatedAt | string | N | 평가 실행일. `runs`는 기간과 무관하게 전체 데이터셋 기준이다 |
 | similarity.runs[].embeddingModel | string | N | 임베딩 모델 이름 |
 | similarity.runs[].nTrain / nTest | number | N | 학습·평가 기사 수 |
@@ -1501,7 +1501,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
     "items": [
       {
         "errorType": "missedPreArticle",
-        "signalId": "71",
+        "caseId": "71",
         "title": "부안군 '제15회 행안면민의 날' 성료",
         "label": "positive",
         "expected": "내려가지 않음(지금 연락 또는 지켜보기)",
@@ -1520,7 +1520,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | sampleSize | number | N | 결과 확정일이 기간 안에 드는 기사 수(오판을 찾은 대상) |
 | lowSample | boolean | N | `sampleSize`가 30 미만이면 true(30은 `초안`) |
 | items[].errorType | string | N | 오판 유형(5절) |
-| items[].signalId | string | N | 기사 id |
+| items[].caseId | string | N | 평가 데이터 행(사례) id. 4.15로 열어 본다 `초안` |
 | items[].title | string | N | 기사 제목 |
 | items[].label | string | N | 확정된 라벨(5절) |
 | items[].expected | string | N | 라벨대로라면 나왔어야 할 판정(화면 표시 문장) |
