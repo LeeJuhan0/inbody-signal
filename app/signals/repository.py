@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.bids.models import BidNotice
@@ -15,6 +15,7 @@ from app.signals.models import (
     SignalEval,
     SignalMark,
     SignalRestore,
+    SignalSimilarCase,
 )
 
 
@@ -132,3 +133,29 @@ def save_restore(session: Session, signal: Signal, restored_by_id: UUID) -> Sign
     signal.restore = restore
     session.flush()
     return restore
+
+
+def get_signal_eval(session: Session, signal_id: UUID) -> SignalEval | None:
+    """기사에서 환류된 평가 데이터 행"""
+    return session.scalars(select(SignalEval).where(SignalEval.signal_id == signal_id)).one_or_none()
+
+
+def save_signal_eval(session: Session, signal_eval: SignalEval) -> None:
+    """평가 데이터 행과 원 기사의 청크 사본 저장"""
+    session.add(signal_eval)
+    session.flush()
+    chunks = session.scalars(select(SignalChunk).where(SignalChunk.signal_id == signal_eval.signal_id))
+    session.add_all(
+        SignalChunk(signal_eval_id=signal_eval.id, slot=chunk.slot, text=chunk.text, embedding=chunk.embedding)
+        for chunk in chunks.all()
+    )
+    return None
+
+
+def delete_signal_eval(session: Session, signal_eval: SignalEval) -> None:
+    """평가 데이터 행과 딸린 청크, 참고 사례 연결 삭제"""
+    session.execute(delete(SignalSimilarCase).where(SignalSimilarCase.signal_eval_id == signal_eval.id))
+    session.execute(delete(SignalChunk).where(SignalChunk.signal_eval_id == signal_eval.id))
+    session.delete(signal_eval)
+    session.flush()
+    return None

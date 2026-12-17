@@ -1100,9 +1100,9 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 2. `purchaseRoute=bid`인데 `bidNoticeNo`가 비면 400.
 3. 값의 조합이 맞아야 한다 `초안`: `inbodyWon=true`면 `orgPurchased=yes`, `orgPurchased=no`면 `purchaseRoute=none`, `orgPurchased=yes`면 `purchaseRoute≠none`.
 4. 라벨은 기관의 구매 여부로 정한다(인바디 수주와 무관). `orgPurchased=yes` → `positive`(영업은 실패했어도 양성).
-5. `orgPurchased=yes`면 `signal_eval`에 그 기사의 행 1개와 청크를 함께 넣는다. 수의계약·쇼핑몰 구매도 넣되 구매 경로와 라벨 출처로 구분한다(PRD 열린 질문 2·3의 가정).
+5. `orgPurchased=yes`면 `signal_eval`에 그 기사의 행 1개와 청크를 함께 넣는다. 수의계약·쇼핑몰 구매도 넣되 구매 경로와 라벨 출처로 구분한다(PRD 열린 질문 2·3의 가정). 구매 경로는 `signal_evals.purchase_route`, 라벨 출처는 `signal_evals.label_source`(`g2b_verified` 나라장터 확인, `deal_result` 영업 결과)에 남긴다 — 확정(2026-12-17). 기존 행은 `bid`, `g2b_verified`다.
 6. `orgPurchased=no`·`unknown`이면 바로 넣지 않는다(`evalRowCreated:false`, `label:null`). 구매 없음은 관찰 종료일 뒤 운영자가 확인해 넣는다 — 확정(2026-12-16, PRD 열린 질문 12).
-7. 같은 건에 다시 보내면 덮어쓴다. 평가 데이터 행은 늘지 않고, 이미 있는 행은 새 값으로 고친다 `초안`. 이때 `evalRowCreated`는 false다.
+7. 같은 건에 다시 보내면 덮어쓴다. 평가 데이터 행은 늘지 않고, 이미 있는 행은 새 값(구매 경로, 공고번호)으로 고친다. 이때 `evalRowCreated`는 false다. `orgPurchased=yes`였던 건을 `no`·`unknown`으로 고치면 그 평가 행과 딸린 청크, 다른 기사가 그 행을 가리키던 참고 사례 연결을 지운다 — 확정(2026-12-17). 운영자가 나라장터로 확인한 행(`label_source=g2b_verified`)은 담당자의 결과 기록으로 바뀌거나 지워지지 않는다 `초안`.
 8. 공고일·금액·수주 결과(`win_result`) 등 나머지 컬럼은 운영자가 공고번호로 확인해 채운다. 상대 담당자 연락처는 데이터셋으로 넘어가지 않는다.
 9. `contractAmountKrw`는 선택 값이고 `inbodyWon=true`일 때만 받는다(`false`인데 보내면 400). 평가 데이터셋으로 넘기지 않는다. 담당자 본인과 관리자에게만 내리고 그 외 사용자에게는 영업 건 응답(4.16, 4.17)에서 null이다 `초안`.
 

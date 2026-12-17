@@ -42,6 +42,13 @@ class EvalLabel(StrEnum):
     IRRELEVANT = "irrelevant"
 
 
+class LabelSource(StrEnum):
+    """정답 라벨의 출처 나라장터 확인 또는 영업 결과"""
+
+    G2B_VERIFIED = "g2b_verified"
+    DEAL_RESULT = "deal_result"
+
+
 class NegReason(StrEnum):
     """평가 데이터 음성 사유"""
 

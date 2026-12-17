@@ -47,3 +47,15 @@ class ContactRequiresMeetingError(DomainError):
             code="CONTACT_REQUIRES_MEETING",
             message="미팅이 잡힌 건에만 연락처를 적을 수 있습니다.",
         )
+
+
+class BidNoticeNoRequiredError(DomainError):
+    """입찰 구매인데 공고번호 없음, 400"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="BID_NOTICE_NO_REQUIRED",
+            message="입찰로 구매했으면 나라장터 공고번호가 필요합니다.",
+            details={"field": "bidNoticeNo"},
+        )

@@ -5,9 +5,9 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth.models import User
-from app.deals.enums import DealStage
 from app.deals.exceptions import DealNotFoundError
-from app.deals.models import Deal, DealStageHistory
+from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
+from app.deals.models import Deal, DealResult, DealStageHistory
 from app.signals.models import Signal, SignalAnalysis
 
 type DealRow = tuple[Deal, Signal, str | None]
@@ -35,6 +35,31 @@ def get_deal_for_update(session: Session, deal_id: UUID) -> Deal:
     if deal is None:
         raise DealNotFoundError()
     return deal
+
+
+def save_result(
+    session: Session,
+    deal_id: UUID,
+    inbody_won: bool,
+    org_purchased: OrgPurchased,
+    purchase_route: PurchaseRoute,
+    bid_notice_no: str | None,
+    contract_amount_krw: int | None,
+    note: str | None,
+    recorded_at: datetime,
+) -> DealResult:
+    """영업 건의 결과를 새로 넣거나 덮어쓰기"""
+    result = session.get(DealResult, deal_id) or DealResult(deal_id=deal_id)
+    result.inbody_won = inbody_won
+    result.org_purchased = org_purchased
+    result.purchase_route = purchase_route
+    result.bid_notice_no = bid_notice_no
+    result.contract_amount_krw = contract_amount_krw
+    result.note = note
+    result.updated_at = recorded_at
+    session.add(result)
+    session.flush()
+    return result
 
 
 def _with_filters[T: tuple](

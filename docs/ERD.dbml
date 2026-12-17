@@ -71,6 +71,10 @@ Enum purchase_route {
   none
   unknown
 }
+Enum label_source {
+  g2b_verified
+  deal_result
+}
 Enum eval_label {
   positive
   negative
@@ -400,6 +404,8 @@ Table signal_evals {
   predicted_lowered_reason lowered_reason [note: '확정 당시 내려간 사유']
   procurement_status procurement_status [note: '확정 당시 조달 대조 결과']
   confirmed_at date [not null, note: '결과 확정일 집계 기간 기준']
+  purchase_route purchase_route [not null, default: 'bid', note: '기관의 구매 경로']
+  label_source label_source [not null, default: 'g2b_verified', note: '라벨 출처 나라장터 확인·영업 결과']
   created_at timestamptz [not null, note: '생성 시각']
   updated_at timestamptz [not null, note: '수정 시각']
 

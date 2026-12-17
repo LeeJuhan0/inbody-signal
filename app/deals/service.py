@@ -9,9 +9,14 @@ from app.core.config import get_settings
 from app.core.exceptions import ForbiddenError
 from app.core.schemas import ListData, PageOut, UserRefOut
 from app.deals import repository, utils
-from app.deals.enums import DealStage
-from app.deals.exceptions import ClosedDealStageError, ContactRequiresMeetingError, SignalAlreadyClaimedError
-from app.deals.models import Deal
+from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
+from app.deals.exceptions import (
+    BidNoticeNoRequiredError,
+    ClosedDealStageError,
+    ContactRequiresMeetingError,
+    SignalAlreadyClaimedError,
+)
+from app.deals.models import Deal, DealResult
 from app.deals.schemas import (
     ClaimOut,
     ContactOut,
@@ -21,10 +26,13 @@ from app.deals.schemas import (
     DealSignalOut,
     DealUpdateRequest,
     MeetingOut,
+    ResultRecordedOut,
+    ResultRequest,
 )
 from app.signals import repository as signals_repository
 from app.signals import utils as signals_utils
-from app.signals.models import Signal
+from app.signals.enums import EvalLabel, LabelSource
+from app.signals.models import Signal, SignalEval
 
 
 def claim_signal(session: Session, user_id: UUID, signal_id: UUID) -> ClaimOut:
@@ -101,6 +109,79 @@ def update_deal(session: Session, user_id: UUID, deal_id: UUID, request: DealUpd
     return get_deal(session, user_id, deal_id)
 
 
+def record_result(session: Session, user_id: UUID, deal_id: UUID, request: ResultRequest) -> ResultRecordedOut:
+    """결과를 기록해 종결하고 평가 데이터로 환류"""
+    deal = repository.get_deal_for_update(session, deal_id)
+    if deal.owner_id != user_id:
+        raise ForbiddenError()
+    if request.purchase_route == PurchaseRoute.BID and request.bid_notice_no is None:
+        raise BidNoticeNoRequiredError()
+
+    now = clock.now_utc()
+    if deal.stage != DealStage.CLOSED:
+        deal.stage = DealStage.CLOSED
+        deal.stage_changed_at = now
+        repository.save_stage_history(session, deal, user_id)
+    result = repository.save_result(
+        session,
+        deal.id,
+        request.inbody_won,
+        request.org_purchased,
+        request.purchase_route,
+        request.bid_notice_no,
+        request.contract_amount_krw,
+        request.note or None,
+        now,
+    )
+    is_created, label = _sync_signal_eval(session, deal.signal_id, request)
+    return ResultRecordedOut(
+        deal_id=deal.id, stage=deal.stage, result=_result_out(result, True), eval_row_created=is_created, label=label
+    )
+
+
+def _sync_signal_eval(session: Session, signal_id: UUID, request: ResultRequest) -> tuple[bool, EvalLabel | None]:
+    """구매 여부에 맞춰 평가 행을 넣거나 고치거나 지우기"""
+    signal_eval = signals_repository.get_signal_eval(session, signal_id)
+    if signal_eval is not None and signal_eval.label_source != LabelSource.DEAL_RESULT:
+        return False, signal_eval.label
+    if request.org_purchased != OrgPurchased.YES:
+        if signal_eval is not None:
+            signals_repository.delete_signal_eval(session, signal_eval)
+        return False, None
+    if signal_eval is not None:
+        signal_eval.purchase_route = request.purchase_route
+        signal_eval.bid_notice_no = request.bid_notice_no
+        return False, signal_eval.label
+
+    signal = signals_repository.get_signal_for_update(session, signal_id)
+    signals_repository.save_signal_eval(session, _positive_eval(signal, request))
+    return True, EvalLabel.POSITIVE
+
+
+def _positive_eval(signal: Signal, request: ResultRequest) -> SignalEval:
+    """담당자가 구매를 확인한 기사의 양성 평가 행"""
+    today = clock.today_kst()
+    judgment = signal.judge_tier(today, get_settings().now_window_months)
+    analysis = signal.analysis
+    return SignalEval(
+        signal_id=signal.id,
+        article_url=signal.article_url,
+        article_title=signal.title,
+        published_at=signal.published_at,
+        org_name=(analysis.org_name if analysis else None) or "",
+        facility_type=analysis.facility_type if analysis else None,
+        topic_type=analysis.topic_type if analysis else None,
+        label=EvalLabel.POSITIVE,
+        bid_notice_no=request.bid_notice_no,
+        predicted_tier=judgment.tier,
+        predicted_lowered_reason=judgment.lowered_reason,
+        procurement_status=signal.procurement.status if signal.procurement else None,
+        confirmed_at=today,
+        purchase_route=request.purchase_route,
+        label_source=LabelSource.DEAL_RESULT,
+    )
+
+
 def _set_contact(deal: Deal, contact: ContactRequest | None) -> None:
     """연락처 세 칸을 채우거나 지우기"""
     deal.contact_name = contact.name or None if contact else None
@@ -122,15 +203,14 @@ def _deal_out(deal: Deal, signal: Signal, org_name: str | None, viewer: User) ->
         meeting=MeetingOut(scheduled=deal.meeting_at is not None, at=deal.meeting_at),
         contact=contact if is_private_visible and has_contact else None,
         contact_visible=is_private_visible,
-        result=_result_out(deal, is_private_visible),
+        result=_result_out(deal.result, is_private_visible),
         created_at=deal.created_at,
         updated_at=deal.updated_at,
     )
 
 
-def _result_out(deal: Deal, is_private_visible: bool) -> DealResultOut | None:
+def _result_out(result: DealResult | None, is_private_visible: bool) -> DealResultOut | None:
     """종결 결과, 계약 금액은 권한 있는 사람만"""
-    result = deal.result
     if result is None:
         return None
     return DealResultOut(
