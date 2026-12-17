@@ -67,6 +67,15 @@ Content-Type: application/json
 10. 즉시 차단은 Refresh를 DB에서 폐기하는 것으로 한다(Access는 15분 안에 만료). ERP에서 재직 종료가 오면 그 사용자의 Refresh를 모두 폐기한다(4.24). 이유: 요청마다 서버 상태를 조회하지 않고도 15분 안에 접근이 끊긴다.
 11. 사용자 `role`은 `member` \| `admin`이다. 관리자 API(`/admin/*`)는 `admin`만 부른다. 관리자 지정은 지금은 설정값 또는 DB 직접 수정으로 하고 `초안`, ERP 연동 뒤에는 ERP 권한을 따른다. 이 문서에서 "운영자"라고 적은 권한은 `role=admin`을 뜻한다 — 확정(2026-12-16, 협의 포인트 ㉕).
 
+### 2.4 동시 수정 (낙관 락)
+
+영업 건 수정(4.18), 결과 기록(4.19), 문의 처리(4.30)는 화면에서 읽은 뒤 저장까지 시간이 걸리는 요청이라 낙관 락을 쓴다 — 확정(2026-12-17).
+
+1. 응답의 `version`(1부터 시작하는 정수)을 화면이 들고 있다가 수정 요청 본문에 그대로 실어 보낸다. 필수다.
+2. 서버의 현재 값과 같으면 반영하고 `version`을 1 올린다. 다르면 아무것도 바꾸지 않고 409 `VERSION_CONFLICT`, `details.currentVersion`에 현재 값을 준다.
+3. 화면은 409를 받으면 새로 불러와 달라진 내용을 보여 주고 다시 저장하게 한다. 자동으로 다시 보내지 않는다.
+4. 담당 지정(4.11)과 토큰 재발급(4.23)처럼 읽고 바로 쓰는 요청은 `version` 없이 DB 행 잠금으로 순서를 세운다. 먼저 온 하나만 성공한다.
+
 ## 3. 공통 응답 형식
 
 성공은 최상위 `traceId` + `data`, 실패는 `traceId` + `error{code, message, details}`.
@@ -918,6 +927,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
         "contactVisible": false,
         "result": null,
         "createdAt": "2026-07-06T01:20:00Z",
+        "version": 3,
         "updatedAt": "2026-07-10T02:00:00Z"
       }
     ],
@@ -971,6 +981,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
     "contactVisible": true,
     "result": null,
     "createdAt": "2026-07-06T01:20:00Z",
+    "version": 3,
     "updatedAt": "2026-07-10T02:00:00Z"
   }
 }
@@ -994,6 +1005,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | contactVisible | boolean | N | 호출자가 연락처를 볼 권한이 있는지 |
 | result | object | Y | 4.19 응답의 `result`와 같은 스키마. 결과 입력 전이면 null. `result.contractAmountKrw`는 담당자 본인·관리자가 아니면 null |
 | createdAt | string | N | 담당 지정 시각 |
+| version | number | N | 낙관 락 버전. 수정(4.18)과 결과 기록(4.19) 요청에 그대로 실어 보낸다 |
 | updatedAt | string | N | 마지막 수정 시각 |
 
 **오류 응답**
@@ -1001,6 +1013,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | HTTP | code | 상황 |
 |---|---|---|
 | 404 | `DEAL_NOT_FOUND` | 없는 영업 건 |
+| 409 | `VERSION_CONFLICT` | 읽은 뒤 다른 요청이 먼저 고침. `details.currentVersion` |
 
 ### 4.18 영업 건 수정 — `PATCH /deals/{dealId}`
 
@@ -1018,6 +1031,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 ```json
 {
+  "version": 3,
   "targetProduct": "체성분분석기 1대",
   "stage": "meeting",
   "meeting": { "scheduled": true, "at": "2026-07-20T05:00:00Z" },
@@ -1031,6 +1045,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 | 이름 | 타입 | 필수 | 제약 | 설명 |
 |---|---|---|---|---|
+| version | number | Y | 1 이상 정수 | 4.17에서 읽은 `version`. 2.4 동시 수정 |
 | targetProduct | string | N | 100자 이하 | 자유 입력 |
 | stage | string | N | 5절 `dealStage` 중 `closed`를 뺀 값 | 순서 건너뛰기·되돌리기 허용 `초안`. 종결은 4.19로만 한다 `초안` |
 | meeting.scheduled | boolean | N | `meeting`을 보내면 필수 | 잡힘/안 잡힘 |
@@ -1051,6 +1066,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 8. `meeting.scheduled=true`면 `meeting.at`이 있어야 하고, `false`면 `at`을 보내지 않는다. 어긋나면 400 `INVALID_REQUEST` `초안`. 저장하는 값이 미팅 일시 하나라서 일시 없는 "잡힘"은 표현하지 못한다.
 9. `targetProduct`와 `contact`는 `null`을 보내면 지운다. `stage`와 `meeting`의 `null`은 보내지 않은 것과 같다 `초안`.
 10. 같은 단계를 다시 보내면 이력을 쌓지 않는다.
+11. `version`이 현재 값과 다르면 409 `VERSION_CONFLICT`. 반영되면 응답의 `version`이 1 오른다.
 
 **응답** 200 — 4.17과 같은 스키마(수정된 건 전체).
 
@@ -1062,6 +1078,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | 400 | `CONTACT_REQUIRES_MEETING` | 미팅이 잡히지 않은 건에 `contact`를 보냄 |
 | 403 | `FORBIDDEN` | 담당자 본인이 아님 |
 | 404 | `DEAL_NOT_FOUND` | 없는 영업 건 |
+| 409 | `VERSION_CONFLICT` | 읽은 뒤 다른 요청이 먼저 고침. `details.currentVersion` |
 
 ### 4.19 결과 기록 — `POST /deals/{dealId}/result`
 
@@ -1079,6 +1096,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 ```json
 {
+  "version": 4,
   "inbodyWon": false,
   "orgPurchased": "yes",
   "purchaseRoute": "bid",
@@ -1090,6 +1108,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 | 이름 | 타입 | 필수 | 제약 | 설명 |
 |---|---|---|---|---|
+| version | number | Y | 1 이상 정수 | 4.17에서 읽은 영업 건의 `version`. 같은 결과를 두 번 누르면 둘째는 409다 |
 | inbodyWon | boolean | Y | | 인바디 계약 성공 여부 |
 | orgPurchased | string | Y | `yes` \| `no` \| `unknown` | 기관이 체성분 장비를 실제로 샀는지(성공 여부와 별개) |
 | purchaseRoute | string | Y | 5절 `purchaseRoute` | 구매 경로 |
@@ -1126,6 +1145,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
       "note": "낙찰 업체는 다른 곳. 납품 브랜드는 확인하지 못함.",
       "recordedAt": "2026-09-20T04:30:00Z"
     },
+    "version": 5,
     "evalRowCreated": true,
     "label": "positive"
   }
@@ -1145,6 +1165,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | result.recordedAt | string | N | 마지막으로 기록한 시각 |
 | evalRowCreated | boolean | N | 이번 요청으로 평가 데이터 행이 새로 생겼는지 |
 | label | string | Y | 이 건의 평가 데이터 행에 부여된 라벨 `positive` \| `negative`. 행이 없으면 null |
+| version | number | N | 기록 뒤 영업 건의 `version` |
 
 **오류 응답**
 
@@ -1154,6 +1175,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | 400 | `BID_NOTICE_NO_REQUIRED` | `purchaseRoute=bid`인데 `bidNoticeNo` 없음 |
 | 403 | `FORBIDDEN` | 담당자 본인이 아님 |
 | 404 | `DEAL_NOT_FOUND` | 없는 영업 건 |
+| 409 | `VERSION_CONFLICT` | 읽은 뒤 다른 요청이 먼저 고침. `details.currentVersion` |
 
 ### 4.20 담당자 프로필 — `GET /users/{userId}`
 
@@ -1611,7 +1633,8 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
     "status": "open",
     "adminNote": null,
     "answeredAt": null,
-    "answeredBy": null
+    "answeredBy": null,
+    "version": 1
   }
 }
 ```
@@ -1628,6 +1651,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | adminNote | string | Y | 내부 메모. 문의자에게 보이지 않는다 |
 | answeredAt | string | Y | `answered`로 바꾼 시각. `open`이면 null |
 | answeredBy | object | Y | 바꾼 관리자 `{userId, name}`. `open`이면 null |
+| version | number | N | 낙관 락 버전. 4.30 요청에 그대로 실어 보낸다. 목록(4.28)의 각 줄에도 있다 |
 
 **오류 응답**
 
@@ -1640,11 +1664,12 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 권한: 관리자(`role=admin`). 보낸 키만 바뀐다. 응답 200, 본문은 4.29와 같은 스키마(수정된 문의 전체). 관련 기능: SIG-33.
 
 ```json
-{ "status": "answered", "adminNote": "나라장터 링크 형식이 바뀐 것을 확인하고 고쳤다." }
+{ "version": 1, "status": "answered", "adminNote": "나라장터 링크 형식이 바뀐 것을 확인하고 고쳤다." }
 ```
 
 | 이름 | 타입 | 필수 | 제약 | 설명 |
 |---|---|---|---|---|
+| version | number | Y | 1 이상 정수 | 4.28·4.29에서 읽은 `version`. 2.4 동시 수정 |
 | status | string | N | `open` \| `answered` | 처리 상태. `answered`에서 `open`으로 되돌릴 수 있다 `초안` |
 | adminNote | string | N | 1,000자 이하. null이면 지운다 | 내부 메모 |
 
@@ -1653,6 +1678,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 1. `answered`로 바꾸면 `answeredAt`·`answeredBy`를 남기고, `open`으로 되돌리면 둘 다 null로 지운다.
 2. 문의자에게 답장 메일을 보내지 않는다 `초안`. 답은 관리자가 따로 전한다.
 3. 두 키가 모두 없으면 400.
+4. 관리자 둘이 같은 문의를 열어 놓고 처리하면 먼저 온 요청만 반영되고 나머지는 409 `VERSION_CONFLICT`.
 
 **오류 응답**
 
@@ -1660,6 +1686,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 |---|---|---|
 | 400 | `INVALID_REQUEST` | enum 오류, `adminNote` 길이 초과, 바꿀 키가 없음 |
 | 404 | `INQUIRY_NOT_FOUND` | 없는 문의 |
+| 409 | `VERSION_CONFLICT` | 읽은 뒤 다른 관리자가 먼저 고침. `details.currentVersion` |
 
 ### 4.31 관리자: 담당자별 처리 현황 — `GET /admin/reps`
 
@@ -2071,6 +2098,7 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | `USER_NOT_FOUND` | 404 | 없는 사용자 |
 | `INQUIRY_NOT_FOUND` | 404 | 없는 문의 |
 | `SIGNAL_ALREADY_CLAIMED` | 409 | 이미 담당자가 있는 기사 |
+| `VERSION_CONFLICT` | 409 | 읽은 뒤 다른 요청이 먼저 고친 영업 건·문의. `details.currentVersion`(2.4 동시 수정) |
 | `SIGNAL_DUPLICATE` | 409 | 이미 등록된 기사 주소. `details.signalId` |
 | `SIGNAL_NOT_RESTORABLE` | 409 | 무관으로 내려간 기사가 아님 |
 | `ORGANIZATION_NOT_IDENTIFIED` | 409 | 기관을 찾지 못한 기사에 부서를 적음(4.10) `초안` |
@@ -2123,3 +2151,4 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | 2026-12-16 | 영업 6단계·결과 입력 시점·개소 알림/개소일 지남 처리 확정, 인증을 사용자-로그인 수단 분리 구조로 개정(ERP 연동 대비) | 이주한 |
 | 2026-12-16 | 인증을 JWT로 변경(키는 AWS SSM Parameter Store), Access 토큰 재발급 API 추가, CSRF 토큰 삭제, 목록 페이지네이션 오프셋 통일, 버저닝 제거 | 이주한 |
 | 2026-12-16 | 관리자 대시보드 API 9개 추가(4.25~4.33), `role`을 `member`/`admin`으로 변경, 결과 기록에 `contractAmountKrw` 추가, 단계 변경 이력 저장 규칙 추가. 역할 `member`/`admin` 확정, 판정 품질 API를 최근 1년 누적으로 변경(`period`·`sampleSize`·`lowSample` 추가), 선행 일수의 기준 공고일 확정. 판정 품질 API의 기간 기준일을 결과 확정일(`confirmedAt`)로 확정하고 예시 값을 79건 기준으로 되돌림 | 이주한 |
+| 2026-12-17 | 영업 건 수정·결과 기록·문의 처리에 낙관 락(`version`, 409 `VERSION_CONFLICT`) 추가 | 이주한 |

@@ -350,6 +350,7 @@ Table deals {
   contact_phone varchar(30) [note: '상대 담당자 전화 개인정보']
   claimed_tier tier [note: '담당 지정 직전의 판정 단계. 칸 추가 전의 건은 비움']
   claimed_lowered_reason lowered_reason [note: '담당 지정 직전의 내려간 사유']
+  version integer [not null, default: 1, note: '낙관 락 버전 수정과 결과 기록마다 1 증가']
   created_at timestamptz [not null, note: '담당 지정 시각']
   updated_at timestamptz [not null, note: '수정 시각']
 
@@ -474,6 +475,7 @@ Table inquiries {
   admin_note varchar(1000) [note: '관리자 내부 메모']
   answered_by_id uuid [ref: > users.id, note: '처리한 관리자']
   answered_at timestamptz [note: '처리 시각']
+  version integer [not null, default: 1, note: '낙관 락 버전 처리할 때마다 1 증가']
   created_at timestamptz [not null, note: '생성 시각']
   updated_at timestamptz [not null, note: '수정 시각']
 

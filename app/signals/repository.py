@@ -156,6 +156,7 @@ async def delete_comment(session: AsyncSession, comment: Comment) -> None:
 
 async def get_signal_for_update(session: AsyncSession, signal_id: UUID) -> Signal:
     """판정용 관계와 함께 기사 잠금 조회"""
+    await session.execute(select(Signal.id).where(Signal.id == signal_id).with_for_update())
     statement = (
         select(Signal)
         .where(Signal.id == signal_id)
@@ -165,7 +166,6 @@ async def get_signal_for_update(session: AsyncSession, signal_id: UUID) -> Signa
             joinedload(Signal.procurement),
             joinedload(Signal.deal).joinedload(Deal.owner),
         )
-        .with_for_update(of=Signal)
     )
     signal = (await session.scalars(statement)).unique().one_or_none()
     if signal is None:

@@ -32,3 +32,15 @@ class ForbiddenError(DomainError):
 
     def __init__(self):
         super().__init__(status_code=403, code="FORBIDDEN", message="권한이 없습니다.")
+
+
+class VersionConflictError(DomainError):
+    """읽은 뒤 다른 요청이 먼저 고친 자원, 409"""
+
+    def __init__(self, current_version: int):
+        super().__init__(
+            status_code=409,
+            code="VERSION_CONFLICT",
+            message="다른 사람이 먼저 고쳤습니다. 새로 불러온 뒤 다시 시도해 주세요.",
+            details={"currentVersion": current_version},
+        )

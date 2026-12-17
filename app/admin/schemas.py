@@ -20,6 +20,7 @@ class InquiryListItemOut(CamelModel):
     author_name: str
     created_at: datetime
     status: InquiryStatus
+    version: int
 
 
 class InquiryDetailOut(CamelModel):
@@ -35,11 +36,13 @@ class InquiryDetailOut(CamelModel):
     admin_note: str | None
     answered_at: datetime | None
     answered_by: UserRefOut | None
+    version: int
 
 
 class InquiryUpdateRequest(CamelModel):
     """문의 처리 상태와 내부 메모 수정 요청"""
 
+    version: Annotated[int, Field(ge=1)]
     status: InquiryStatus | None = None
     admin_note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
 

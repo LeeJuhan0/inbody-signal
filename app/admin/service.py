@@ -45,6 +45,7 @@ from app.admin.schemas import (
 from app.auth import repository as auth_repository
 from app.core import clock
 from app.core.config import get_settings
+from app.core.exceptions import VersionConflictError
 from app.bids.enums import ProcurementStatus
 from app.core.schemas import ListData, PageOut, UserRefOut
 from app.deals.enums import DealStage
@@ -71,6 +72,7 @@ async def list_inquiries(
                 author_name=author_name,
                 created_at=inquiry.created_at,
                 status=inquiry.status,
+                version=inquiry.version,
             )
             for inquiry, author_name in rows
         ],
@@ -90,6 +92,9 @@ async def update_inquiry(
 ) -> InquiryDetailOut:
     """문의의 처리 상태와 내부 메모 고치기"""
     inquiry = await inquiries_repository.get_inquiry_for_update(session, inquiry_id)
+    if request.version != inquiry.version:
+        raise VersionConflictError(inquiry.version)
+    inquiry.version += 1
     if request.status is not None and request.status != inquiry.status:
         is_answered = request.status == InquiryStatus.ANSWERED
         inquiry.status = request.status
@@ -116,6 +121,7 @@ async def _inquiry_out(session: AsyncSession, inquiry: Inquiry) -> InquiryDetail
         admin_note=inquiry.admin_note,
         answered_at=inquiry.answered_at,
         answered_by=UserRefOut(user_id=answerer.id, name=answerer.name) if answerer else None,
+        version=inquiry.version,
     )
 
 
