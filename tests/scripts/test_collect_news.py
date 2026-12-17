@@ -39,8 +39,10 @@ def _run(monkeypatch: pytest.MonkeyPatch, found: dict[str, list[str]], broken: s
     fetched: list[str] = []
 
     async def _search_news(query: str, limit: int) -> list[tuple[str, str]]:
-        """검색어마다 정해 둔 주소, 제목은 검색어를 붙여 쓴 것"""
-        return [(url, "".join(query.split()) + " 조성") if "/off" not in url else (url, "인사 발령") for url in found.get(query, [])]
+        """검색어마다 정해 둔 주소, 제목은 주소에 따라 검색어나 단계 낱말이 빠진 것"""
+        compact = "".join(query.split())
+        titles = {"/off": "인사 발령", "/run": f"{compact} 이용객 만족"}
+        return [(url, next((title for mark, title in titles.items() if mark in url), f"{compact} 조성")) for url in found.get(query, [])]
 
     async def _fetch(url: str) -> article.Article:
         """정해 둔 기사 값이나 수집 실패"""
@@ -66,9 +68,9 @@ def _run(monkeypatch: pytest.MonkeyPatch, found: dict[str, list[str]], broken: s
     return fetched
 
 
-def test_제목에_검색어가_있는_새_기사만_분석해_적재하고_다시_돌리면_원문을_받지_않는다(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+def test_제목에_검색어와_단계_낱말이_있는_새_기사만_분석해_적재하고_다시_돌리면_원문을_받지_않는다(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
     first, second, broken = "https://news.example.com/1", "https://news.example.com/2", "https://news.example.com/3"
-    found = {utils.NEWS_KEYWORDS[0]: [first, broken, "javascript:void(0)", "https://news.example.com/off"], utils.NEWS_KEYWORDS[1]: [first, second]}
+    found = {utils.NEWS_KEYWORDS[0]: [first, broken, "javascript:void(0)", "https://news.example.com/off", "https://news.example.com/run"], utils.NEWS_KEYWORDS[1]: [first, second]}
 
     fetched = _run(monkeypatch, found, {broken})
 
