@@ -51,6 +51,7 @@ export type SignalCard = {
   owner: UserRef | null;
   commentCount: number;
   articleUrl: string;
+  overridden: boolean;
   duplicates: { signalId: string; title: string; publisher: string | null; publishedAt: string }[];
 };
 export type SignalDetail = SignalCard & {

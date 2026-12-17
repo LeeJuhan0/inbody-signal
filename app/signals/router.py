@@ -107,7 +107,7 @@ async def restore_signal(
     user_id: UUID = Depends(deps.get_current_user_id),
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[RestoreOut]:
-    """무관이나 담당자 보류 기사 다시 올리기"""
+    """무관이나 담당자가 옮긴 기사 되돌리기"""
     return ApiResponse(trace_id=trace_id, data=await service.restore_signal(session, user_id, signal_id))
 
 
@@ -120,6 +120,17 @@ async def hold_signal(
 ) -> ApiResponse[RestoreOut]:
     """기사를 담당자가 보류로 내리기"""
     return ApiResponse(trace_id=trace_id, data=await service.hold_signal(session, user_id, signal_id))
+
+
+@router.post("/signals/{signal_id}/promote", response_model=ApiResponse[RestoreOut])
+async def promote_signal(
+    signal_id: UUID,
+    session: deps.DbSession,
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[RestoreOut]:
+    """기사를 담당자가 지금 연락으로 올리기"""
+    return ApiResponse(trace_id=trace_id, data=await service.promote_signal(session, user_id, signal_id))
 
 
 @router.post(

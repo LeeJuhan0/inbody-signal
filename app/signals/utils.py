@@ -25,10 +25,10 @@ def feed_sort_key(open_date: date | None, published_at: date, signal_id: UUID) -
 
 
 def representative_key(
-    is_held: bool, has_owner: bool, tier: Tier, sort_key: tuple[bool, date, int, UUID]
+    is_overridden: bool, has_owner: bool, tier: Tier, sort_key: tuple[bool, date, int, UUID]
 ) -> tuple[bool, bool, int, tuple[bool, date, int, UUID]]:
-    """묶음 대표 순서, 보류 담당자 높은 단계 먼저"""
-    return (not is_held, not has_owner, list(Tier).index(tier), sort_key)
+    """묶음 대표 순서, 사람이 정한 기사 먼저"""
+    return (not is_overridden, not has_owner, list(Tier).index(tier), sort_key)
 
 
 def total_pages(total_items: int, size: int) -> int:
