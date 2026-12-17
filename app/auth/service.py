@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth import repository, utils
 from app.auth.enums import UserRole
 from app.auth.exceptions import (
+    AdminOnlyError,
     AccountInputError,
     AccountNotAllowedError,
     InvalidCredentialsError,
@@ -136,4 +137,14 @@ def create_account(session: Session, login_id: str, name: str, password: str, is
 
     user = repository.save_user(session, name, role)
     repository.save_password_identity(session, user.id, login_id, password_hash)
+    return user.id
+
+
+def ensure_admin(session: Session, user_id: UUID) -> UUID:
+    """관리자인지 확인하고 사용자 id 돌려주기"""
+    user = repository.find_user(session, user_id)
+    if user is None or not user.is_active:
+        raise UnauthorizedError()
+    if user.role != UserRole.ADMIN:
+        raise AdminOnlyError()
     return user.id

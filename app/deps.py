@@ -6,6 +6,7 @@ import jwt
 from fastapi import Depends, Header, Request
 from sqlalchemy.orm import Session
 
+from app.auth import service as auth_service
 from app.auth import utils
 from app.auth.exceptions import OriginNotAllowedError
 from app.clients import postgres
@@ -46,3 +47,8 @@ def get_current_user_id(authorization: str | None = Header(default=None)) -> UUI
         raise TokenExpiredError() from error
     except (jwt.InvalidTokenError, ValueError) as error:
         raise UnauthorizedError() from error
+
+
+def get_admin_user_id(session: DbSession, user_id: UUID = Depends(get_current_user_id)) -> UUID:
+    """관리자 권한 확인 후 사용자 id"""
+    return auth_service.ensure_admin(session, user_id)

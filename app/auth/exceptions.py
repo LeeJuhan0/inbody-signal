@@ -92,3 +92,10 @@ class UserNotFoundError(DomainError):
         super().__init__(
             status_code=status.HTTP_404_NOT_FOUND, code="USER_NOT_FOUND", message="사용자를 찾을 수 없습니다."
         )
+
+
+class AdminOnlyError(DomainError):
+    """관리자가 아닌 사용자의 관리자 API 호출, 403"""
+
+    def __init__(self):
+        super().__init__(status_code=status.HTTP_403_FORBIDDEN, code="ADMIN_ONLY", message="관리자만 쓸 수 있습니다.")

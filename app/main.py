@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 
+from app.admin import router as admin_router
 from app.auth import router as auth_router
 from app.core import handlers, ids
 from app.core.schemas import CamelModel
@@ -36,6 +37,7 @@ def create_app() -> FastAPI:
     app.include_router(signals_router.router)
     app.include_router(deals_router.router)
     app.include_router(inquiries_router.router)
+    app.include_router(admin_router.router)
 
     @app.middleware("http")
     async def _attach_trace_id(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
