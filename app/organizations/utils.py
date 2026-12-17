@@ -21,3 +21,8 @@ def pick_department(
         and department.facility_type in {facility_type, COMMON_FACILITY_TYPE}
     ]
     return min(candidates, key=lambda department: department.facility_type == COMMON_FACILITY_TYPE, default=None)
+
+
+def normalize_org_name(name: str) -> str:
+    """기관 표기에서 공백을 뺀 별칭"""
+    return "".join(name.split())
