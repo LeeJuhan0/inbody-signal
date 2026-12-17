@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, Field, StringConstraints, field_validator, model_validator
 
-from app.core.schemas import CamelModel, CamelValue, SnakeInput, UserRefOut
+from app.core.schemas import CamelModel, CamelValue, PageOut, SnakeInput, UserRefOut
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.signals.enums import EvalLabel, Tier
 
@@ -151,3 +151,31 @@ class ResultRecordedOut(CamelModel):
     result: DealResultOut
     eval_row_created: bool
     label: EvalLabel | None
+
+
+class ProfileStatsOut(CamelModel):
+    """담당자의 영업 건 수 요약"""
+
+    total: int
+    in_progress: int
+    won: int
+
+
+class ProfileDealOut(CamelModel):
+    """프로필에 보이는 담당 기사 한 건"""
+
+    signal_id: UUID
+    deal_id: UUID
+    title: str
+    org_name: str | None
+    facility_type: str | None
+    stage: Annotated[DealStage, CamelValue]
+
+
+class ProfileData(CamelModel):
+    """담당자 프로필과 담당 기사 한 페이지"""
+
+    user: UserRefOut
+    stats: ProfileStatsOut
+    items: list[ProfileDealOut]
+    page: PageOut

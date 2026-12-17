@@ -5,6 +5,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.auth.enums import IdentityProvider, UserRole
+from app.auth.exceptions import UserNotFoundError
 from app.auth.models import RefreshToken, User, UserIdentity
 
 
@@ -18,8 +19,11 @@ def find_password_identity(session: Session, login_id: str) -> UserIdentity | No
 
 
 def get_user(session: Session, user_id: UUID) -> User:
-    """로그인 수단이 가리키는 사용자 조회"""
-    return session.get_one(User, user_id)
+    """사용자 한 명, 없으면 예외"""
+    user = session.get(User, user_id)
+    if user is None:
+        raise UserNotFoundError()
+    return user
 
 
 def save_user(session: Session, name: str, role: UserRole) -> User:
