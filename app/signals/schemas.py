@@ -62,6 +62,28 @@ class MarksOut(CamelModel):
     saved: bool
 
 
+class DuplicateOut(CamelModel):
+    """같은 묶음에 든 다른 기사 한 건"""
+
+    signal_id: UUID
+    title: str
+    publisher: str | None
+    published_at: date
+
+
+class ClusterOut(CamelModel):
+    """묶거나 뺀 뒤 기사의 묶음"""
+
+    signal_id: UUID
+    duplicates: list[DuplicateOut]
+
+
+class ClusterRequest(CamelModel):
+    """묶음을 합칠 상대 기사"""
+
+    target_signal_id: UUID
+
+
 class SignalCardOut(CamelModel):
     """피드의 기사 카드 한 장"""
 
@@ -88,6 +110,7 @@ class SignalCardOut(CamelModel):
     comment_count: int
     my_marks: MarksOut
     article_url: str
+    duplicates: list[DuplicateOut]
 
 
 class FeedData(ListData[SignalCardOut]):
