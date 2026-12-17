@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
@@ -12,8 +13,11 @@ from app.auth.exceptions import OriginNotAllowedError
 from app.clients import postgres
 from app.core.config import get_settings
 from app.core.exceptions import TokenExpiredError, UnauthorizedError
+from app.signals import service as signals_service
 
 _BEARER_PREFIX = "Bearer "
+
+_logger = logging.getLogger(__name__)
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
@@ -52,3 +56,21 @@ def get_current_user_id(authorization: str | None = Header(default=None)) -> UUI
 async def get_admin_user_id(session: DbSession, user_id: UUID = Depends(get_current_user_id)) -> UUID:
     """관리자 권한 확인 후 사용자 id"""
     return await auth_service.ensure_admin(session, user_id)
+
+
+async def analyze_signal(signal_id: UUID, published_at_known: bool) -> None:
+    """응답 뒤에 기사 분석을 돌리고 성패 기록"""
+    try:
+        async with postgres.transaction() as session:
+            title, body, _, published_at = await signals_service.read_submitted(session, signal_id)
+        values, chunks, vectors, extracted_date = await signals_service.extract(
+            title, body, published_at if published_at_known else None
+        )
+        async with postgres.transaction() as session:
+            await signals_service.save_analysis(
+                session, signal_id, values, chunks, vectors, None if published_at_known else extracted_date
+            )
+    except Exception:
+        _logger.exception("기사 분석 실패 signal_id=%s", signal_id)
+        async with postgres.transaction() as session:
+            await signals_service.fail_analysis(session, signal_id)

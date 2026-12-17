@@ -1,3 +1,4 @@
+import asyncio
 from collections import Counter
 from collections.abc import Mapping
 from datetime import date
@@ -10,6 +11,8 @@ from app.auth import repository as auth_repository
 from app.bids import repository as bids_repository
 from app.bids.enums import ProcurementStatus
 from app.bids.models import BidNotice
+from app.clients import article as article_client
+from app.clients import bedrock
 from app.core import clock
 from app.core.config import get_settings
 from app.core.exceptions import ForbiddenError
@@ -19,10 +22,18 @@ from app.organizations import utils as organizations_utils
 from app.organizations.enums import DepartmentSource
 from app.organizations.models import OrganizationDepartment
 from app.signals import repository, utils
-from app.signals.enums import CaseOutcome, LoweredReason, Tier, WatchPointType
-from app.signals.exceptions import OrganizationNotIdentifiedError, SignalNotRestorableError
+from app.signals.enums import AnalysisStatus, CaseOutcome, LoweredReason, Tier, WatchPointType
+from app.signals.exceptions import (
+    ArticleFetchFailedError,
+    OrganizationNotIdentifiedError,
+    SignalDuplicateError,
+    SignalNotRestorableError,
+)
 from app.signals.models import Comment, Signal, SignalEval, SignalMark, TierJudgment
 from app.signals.schemas import (
+    AnalysisErrorOut,
+    AnalysisOut,
+    SignalSubmitRequest,
     CaseOut,
     CaseResultOut,
     HighlightOut,
@@ -43,6 +54,8 @@ from app.signals.schemas import (
     SignalCardOut,
     TierCountsOut,
 )
+
+_SIMILAR_CASE_COUNT = 3
 
 
 async def list_feed(session: AsyncSession, user_id: UUID, tier: Tier, facility_type: str | None, page: int, size: int) -> FeedData:
@@ -376,3 +389,104 @@ async def import_research_evals(
         row_chunks = [(slot, text, embeddings.get(text)) for slot, text in chunks.get(row["id"], [])]
         await repository.save_imported_eval(session, utils.research_eval_values(row), row_chunks)
     return len(new_rows)
+
+
+async def submit_signal(session: AsyncSession, user_id: UUID, request: SignalSubmitRequest) -> tuple[UUID, bool]:
+    """기사 접수, 기사 id 와 발행일을 아는지 여부"""
+    values = await _article_values(request)
+    known = await repository.get_signal_by_url(session, request.url)
+    if known is not None and not _is_reanalyzable(known):
+        raise SignalDuplicateError(known.id)
+    published_at = values["published_at"]
+    values["published_at"] = published_at or clock.today_kst()
+    if known is None:
+        signal_id = await repository.insert_signal(session, values | {"article_url": request.url, "submitted_by_id": user_id})
+        if signal_id is None:
+            signal = await repository.get_signal_by_url(session, request.url)
+            raise SignalDuplicateError(signal.id) if signal else ArticleFetchFailedError()
+        return signal_id, published_at is not None
+    signal = await repository.lock_signal(session, known.id)
+    if not _is_reanalyzable(signal):
+        raise SignalDuplicateError(signal.id)
+    for name, value in values.items():
+        setattr(signal, name, value)
+    signal.analysis_status = AnalysisStatus.ANALYZING
+    signal.updated_at = clock.now_utc()
+    return signal.id, published_at is not None
+
+
+async def get_analysis(session: AsyncSession, user_id: UUID, signal_id: UUID) -> AnalysisOut:
+    """기사 넣기의 진행 상태, 끝났으면 카드 포함"""
+    signal = await repository.get_signal(session, signal_id)
+    status = AnalysisStatus.FAILED if _is_reanalyzable(signal) else signal.analysis_status
+    return AnalysisOut(
+        signal_id=signal.id,
+        status=status,
+        signal=await get_signal_detail(session, user_id, signal.id) if status == AnalysisStatus.DONE else None,
+        error=AnalysisErrorOut() if status == AnalysisStatus.FAILED else None,
+    )
+
+
+async def read_submitted(session: AsyncSession, signal_id: UUID) -> tuple[str, str, str, date]:
+    """분석할 기사의 제목 본문 주소 발행일"""
+    signal = await repository.get_signal(session, signal_id)
+    return signal.title, signal.body or "", signal.article_url, signal.published_at
+
+
+async def extract(title: str, body: str, published_at: date | None) -> tuple[dict[str, Any], dict[str, str], list[list[float]], date | None]:
+    """분석 값, 칸별 청크, 임베딩, 본문에 적힌 발행일 추출"""
+    text = utils.extraction_input(title, body, published_at)
+    raw = await bedrock.extract_json(utils.EXTRACTION_SYSTEM, text, utils.EXTRACTION_SCHEMA)
+    values, chunks, extracted_date = await asyncio.to_thread(utils.clean_extraction, raw, body)
+    if "summary" not in chunks:
+        raise ValueError("요약이 없는 추출 결과")
+    return values, chunks, await bedrock.embed(list(chunks.values())), extracted_date
+
+
+async def save_analysis(
+    session: AsyncSession,
+    signal_id: UUID,
+    values: dict[str, Any],
+    chunks: dict[str, str],
+    vectors: list[list[float]],
+    published_at: date | None,
+) -> None:
+    """분석 값, 청크, 참고 사례를 저장하고 분석 완료 처리"""
+    signal = await repository.lock_signal(session, signal_id)
+    if published_at is not None and published_at <= clock.today_kst():
+        signal.published_at = published_at
+    org_name = values["org_name"]
+    organization_id = await organizations_repository.get_or_create_organization(session, org_name) if org_name else None
+    rows = [(slot, chunk, vector) for (slot, chunk), vector in zip(chunks.items(), vectors, strict=True)]
+    await repository.save_analysis(session, signal_id, values | {"organization_id": organization_id}, rows)
+    candidates = await repository.list_eval_embeddings(session, signal.article_url)
+    query = dict(zip(chunks, vectors, strict=True))
+    case_ids = await asyncio.to_thread(utils.rank_similar_cases, query, candidates, _SIMILAR_CASE_COUNT)
+    await repository.replace_similar_cases(session, signal_id, case_ids)
+    signal.analysis_status = AnalysisStatus.DONE
+
+
+async def fail_analysis(session: AsyncSession, signal_id: UUID) -> None:
+    """기사의 분석 상태를 실패로 기록"""
+    (await repository.lock_signal(session, signal_id)).analysis_status = AnalysisStatus.FAILED
+
+
+async def _article_values(request: SignalSubmitRequest) -> dict[str, Any]:
+    """직접 입력이 없으면 주소에서 수집한 기사 값"""
+    if request.title is not None and request.body is not None:
+        return {"title": request.title, "body": request.body, "publisher": None, "published_at": None}
+    try:
+        fetched = await article_client.fetch(request.url)
+    except article_client.ArticleFetchError as error:
+        raise ArticleFetchFailedError() from error
+    return {
+        "title": fetched.title,
+        "body": fetched.body,
+        "publisher": fetched.publisher,
+        "published_at": fetched.published_at,
+    }
+
+
+def _is_reanalyzable(signal: Signal) -> bool:
+    """실패했거나 분석이 멈춰 다시 받을 수 있는 기사인지"""
+    return utils.is_reanalyzable(signal.analysis_status, signal.updated_at, clock.now_utc())

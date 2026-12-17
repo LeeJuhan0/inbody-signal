@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from fastapi import status
 
 from app.core.exceptions import DomainError
@@ -49,4 +51,27 @@ class CaseNotFoundError(DomainError):
     def __init__(self):
         super().__init__(
             status_code=status.HTTP_404_NOT_FOUND, code="CASE_NOT_FOUND", message="사례를 찾을 수 없습니다."
+        )
+
+
+class SignalDuplicateError(DomainError):
+    """이미 등록된 기사 주소, 409"""
+
+    def __init__(self, signal_id: UUID):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            code="SIGNAL_DUPLICATE",
+            message="이미 등록된 기사입니다.",
+            details={"signalId": str(signal_id)},
+        )
+
+
+class ArticleFetchFailedError(DomainError):
+    """기사 본문을 가져오지 못함, 422"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code="ARTICLE_FETCH_FAILED",
+            message="기사 본문을 가져오지 못했습니다. 제목과 본문을 직접 넣어 주세요.",
         )

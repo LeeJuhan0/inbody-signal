@@ -14,6 +14,7 @@ from app.auth.enums import IdentityProvider
 from app.auth.models import User, UserIdentity
 from app.bids.enums import ProcurementStatus
 from app.bids.models import BidNotice, SignalProcurement
+from app.clients import article, bedrock
 from app.core import clock, ids
 from app.core.config import get_settings
 from app.deals.models import Deal
@@ -24,6 +25,72 @@ from app.signals.models import Comment, Signal, SignalAnalysis, SignalChunk, Sig
 from tests import database
 
 TEST_PASSWORD = "correct-horse-battery"
+
+
+ARTICLE_BODY = (
+    "횡성군은 총사업비 48억 원을 들여 치유의 숲을 조성한다고 밝혔다. "
+    "군은 산림청 공모에 선정돼 국비를 확보했다. "
+    "치유센터에는 체성분 측정실이 들어선다. "
+    "오는 8월 준공이 목표다. 산림녹지과가 사업을 맡는다."
+)
+_EXTRACTION = {
+    "topic_type": "planning",
+    "org_name": "강원특별자치도 횡성군",
+    "facility_type": "healingForest",
+    "evidence_sentence": "횡성군은 총사업비 48억 원을 들여 치유의 숲을 조성한다고 밝혔다.",
+    "keywords": ["치유의 숲", "횡성군"],
+    "budget_amount_sentence": "횡성군은 총사업비 48억 원을 들여 치유의 숲을 조성한다고 밝혔다.",
+    "budget_stage_sentence": "군은 산림청 공모에 선정돼 국비를 확보했다.",
+    "need_sentence": "치유센터에는 체성분 측정실이 들어선다.",
+    "timeline_sentence": "오는 8월 준공이 목표다.",
+    "summary": "횡성군이 치유의 숲을 만든다. 8월에 준공한다.",
+    "budget_stage": 3,
+    "budget_amount_krw": 4_800_000_000,
+    "expected_open_text": "오는 8월 준공",
+    "expected_open_date": None,
+    "dept_name": "산림녹지과",
+    "dept_evidence": "산림녹지과가 사업을 맡는다.",
+    "published_at": None,
+}
+
+
+def unit_vector(axis: int) -> list[float]:
+    """한 축만 1인 1024차원 단위 벡터"""
+    return [1.0 if index == axis else 0.0 for index in range(1024)]
+
+
+@pytest.fixture
+def analysis(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """기사 수집과 Bedrock 을 가짜로 바꾸고 조절값을 준다"""
+    state: dict[str, Any] = {
+        "extraction": dict(_EXTRACTION),
+        "published_at": clock.today_kst() - timedelta(days=2),
+        "fetch_error": None,
+        "extract_error": None,
+        "fetched": 0,
+    }
+
+    async def _fetch(url: str) -> article.Article:
+        """정해 둔 기사 값이나 수집 실패"""
+        state["fetched"] += 1
+        if state["fetch_error"]:
+            raise article.ArticleFetchError("수집 실패")
+        return article.Article(title="횡성 치유의 숲 조성", body=ARTICLE_BODY, publisher="예시일보", published_at=state["published_at"])
+
+    async def _extract_json(system: str, text: str, schema: dict[str, Any]) -> dict[str, Any]:
+        """정해 둔 추출 값이나 호출 실패"""
+        if state["extract_error"]:
+            raise RuntimeError("Bedrock 실패")
+        return state["extraction"]
+
+    async def _embed(texts: list[str]) -> list[list[float]]:
+        """문장마다 0번 축 단위 벡터"""
+        return [unit_vector(0) for _ in texts]
+
+    monkeypatch.setattr(article, "fetch", _fetch)
+    monkeypatch.setattr(bedrock, "extract_json", _extract_json)
+    monkeypatch.setattr(bedrock, "embed", _embed)
+    return state
 
 
 _VERSIONED_URL = re.compile(r"^/api/(?:(deals)/([0-9a-f-]{36})(?:/result)?|admin/(inquiries)/([0-9a-f-]{36}))$")
