@@ -1,11 +1,16 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session, joinedload
 
 from app.auth.models import User
 from app.deals.enums import DealStage
+from app.deals.exceptions import DealNotFoundError
 from app.deals.models import Deal, DealStageHistory
+from app.signals.models import Signal, SignalAnalysis
+
+type DealRow = tuple[Deal, Signal, str | None]
 
 
 def save_deal(session: Session, signal_id: UUID, owner: User, claimed_at: datetime) -> Deal:
@@ -15,3 +20,56 @@ def save_deal(session: Session, signal_id: UUID, owner: User, claimed_at: dateti
     session.flush()
     session.add(DealStageHistory(deal_id=deal.id, stage=deal.stage, entered_at=claimed_at, changed_by_id=owner.id))
     return deal
+
+
+def _with_filters[T: tuple](
+    statement: Select[T], owner_id: UUID | None, stage: DealStage | None, is_closed: bool | None
+) -> Select[T]:
+    """담당자, 단계, 종결 여부 조건 붙이기"""
+    if owner_id is not None:
+        statement = statement.where(Deal.owner_id == owner_id)
+    if stage is not None:
+        statement = statement.where(Deal.stage == stage)
+    if is_closed is True:
+        statement = statement.where(Deal.stage == DealStage.CLOSED)
+    if is_closed is False:
+        statement = statement.where(Deal.stage != DealStage.CLOSED)
+    return statement
+
+
+def _deal_rows() -> Select[DealRow]:
+    """영업 건과 원 기사, 기관 이름을 함께 읽는 조회"""
+    return (
+        select(Deal, Signal, SignalAnalysis.org_name)
+        .join(Signal, Signal.id == Deal.signal_id)
+        .outerjoin(SignalAnalysis, SignalAnalysis.signal_id == Signal.id)
+        .options(joinedload(Deal.owner), joinedload(Deal.result))
+    )
+
+
+def list_deals(
+    session: Session,
+    owner_id: UUID | None,
+    stage: DealStage | None,
+    is_closed: bool | None,
+    offset: int,
+    limit: int,
+) -> list[DealRow]:
+    """조건에 맞는 영업 건을 최근 수정순으로 한 페이지"""
+    statement = _with_filters(_deal_rows(), owner_id, stage, is_closed)
+    statement = statement.order_by(Deal.updated_at.desc(), Deal.id.desc()).offset(offset).limit(limit)
+    return [(deal, signal, org_name) for deal, signal, org_name in session.execute(statement)]
+
+
+def count_deals(session: Session, owner_id: UUID | None, stage: DealStage | None, is_closed: bool | None) -> int:
+    """조건에 맞는 영업 건 수"""
+    statement = _with_filters(select(func.count()).select_from(Deal), owner_id, stage, is_closed)
+    return session.scalar(statement) or 0
+
+
+def get_deal_row(session: Session, deal_id: UUID) -> DealRow:
+    """영업 건 한 건과 원 기사, 없으면 예외"""
+    row = session.execute(_deal_rows().where(Deal.id == deal_id)).one_or_none()
+    if row is None:
+        raise DealNotFoundError()
+    return row[0], row[1], row[2]
