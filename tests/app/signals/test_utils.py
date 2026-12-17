@@ -58,3 +58,9 @@ def test_칸_수가_달라도_겹치는_칸이_같으면_중복이고_기준_아
     assert utils.nearest_duplicate(query, {partial: [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]}) is None
     assert utils.nearest_duplicate(query, {}) is None
     assert utils.nearest_duplicate([], {same: [[1.0, 0.0, 0.0]]}) is None
+
+
+def test_제목의_단계_낱말은_띄어쓰기를_무시하고_찾는다():
+    assert utils.is_stage_in_title("전주 학산 치유의 숲 첫삽")
+    assert utils.is_stage_in_title("순천 건강생활지원센터, 21일 시범운영 시작")
+    assert not utils.is_stage_in_title("평창 치유의 숲 이용객 만족도 96.5점")
