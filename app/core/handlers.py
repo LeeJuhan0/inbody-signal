@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Mapping
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -26,17 +27,19 @@ def register(app: FastAPI) -> None:
     return None
 
 
-def _error_response(request: Request, status_code: int, error: ErrorOut) -> JSONResponse:
+def _error_response(
+    request: Request, status_code: int, error: ErrorOut, headers: Mapping[str, str] | None = None
+) -> JSONResponse:
     """실패 봉투 JSON 응답 조립"""
     trace_id = getattr(request.state, "trace_id", "")
     body = ErrorResponse(trace_id=trace_id, error=error)
-    return JSONResponse(status_code=status_code, content=body.model_dump(by_alias=True))
+    return JSONResponse(status_code=status_code, content=body.model_dump(by_alias=True), headers=headers)
 
 
 def _handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
     """도메인 예외 실패 형식 변환"""
     error = ErrorOut(code=exc.code, message=exc.message, details=exc.details)
-    return _error_response(request, exc.status_code, error)
+    return _error_response(request, exc.status_code, error, exc.headers)
 
 
 def _handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
