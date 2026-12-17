@@ -26,13 +26,16 @@ from app.deals.schemas import (
     DealSignalOut,
     DealUpdateRequest,
     MeetingOut,
+    ProfileData,
+    ProfileDealOut,
+    ProfileStatsOut,
     ResultRecordedOut,
     ResultRequest,
 )
 from app.signals import repository as signals_repository
 from app.signals import utils as signals_utils
 from app.signals.enums import EvalLabel, LabelSource
-from app.signals.models import Signal, SignalEval
+from app.signals.models import Signal, SignalAnalysis, SignalEval
 
 
 def claim_signal(session: Session, user_id: UUID, signal_id: UUID) -> ClaimOut:
@@ -71,7 +74,7 @@ def list_deals(
     rows = repository.list_deals(session, owner_id, stage, is_closed, (page - 1) * size, size)
     total_items = repository.count_deals(session, owner_id, stage, is_closed)
     return ListData(
-        items=[_deal_out(deal, signal, org_name, viewer) for deal, signal, org_name in rows],
+        items=[_deal_out(deal, signal, analysis, viewer) for deal, signal, analysis in rows],
         page=PageOut(
             page=page, size=size, total_items=total_items, total_pages=signals_utils.total_pages(total_items, size)
         ),
@@ -81,8 +84,35 @@ def list_deals(
 def get_deal(session: Session, user_id: UUID, deal_id: UUID) -> DealOut:
     """영업 건 한 건"""
     viewer = auth_repository.get_user(session, user_id)
-    deal, signal, org_name = repository.get_deal_row(session, deal_id)
-    return _deal_out(deal, signal, org_name, viewer)
+    deal, signal, analysis = repository.get_deal_row(session, deal_id)
+    return _deal_out(deal, signal, analysis, viewer)
+
+
+def get_profile(session: Session, user_id: UUID, page: int, size: int) -> ProfileData:
+    """담당자의 건수 요약과 담당 기사 한 페이지"""
+    user = auth_repository.get_user(session, user_id)
+    total = repository.count_deals(session, user.id, None, None)
+    rows = repository.list_deals(session, user.id, None, None, (page - 1) * size, size)
+    return ProfileData(
+        user=UserRefOut(user_id=user.id, name=user.name),
+        stats=ProfileStatsOut(
+            total=total,
+            in_progress=repository.count_deals(session, user.id, None, False),
+            won=repository.count_won_deals(session, user.id),
+        ),
+        items=[
+            ProfileDealOut(
+                signal_id=signal.id,
+                deal_id=deal.id,
+                title=signal.title,
+                org_name=analysis.org_name if analysis else None,
+                facility_type=analysis.facility_type if analysis else None,
+                stage=deal.stage,
+            )
+            for deal, signal, analysis in rows
+        ],
+        page=PageOut(page=page, size=size, total_items=total, total_pages=signals_utils.total_pages(total, size)),
+    )
 
 
 def update_deal(session: Session, user_id: UUID, deal_id: UUID, request: DealUpdateRequest) -> DealOut:
@@ -190,14 +220,19 @@ def _set_contact(deal: Deal, contact: ContactRequest | None) -> None:
     deal.contact_phone = contact.phone if contact else None
 
 
-def _deal_out(deal: Deal, signal: Signal, org_name: str | None, viewer: User) -> DealOut:
+def _deal_out(deal: Deal, signal: Signal, analysis: SignalAnalysis | None, viewer: User) -> DealOut:
     """보는 사람의 권한에 맞춘 영업 건 응답"""
     is_private_visible = utils.can_see_private(viewer.id, viewer.role, deal.owner_id)
     has_contact = bool(deal.contact_name or deal.contact_email or deal.contact_phone)
     contact = ContactOut(name=deal.contact_name, email=deal.contact_email, phone=deal.contact_phone)
     return DealOut(
         deal_id=deal.id,
-        signal=DealSignalOut(signal_id=signal.id, title=signal.title, org_name=org_name, article_url=signal.article_url),
+        signal=DealSignalOut(
+            signal_id=signal.id,
+            title=signal.title,
+            org_name=analysis.org_name if analysis else None,
+            article_url=signal.article_url,
+        ),
         owner=UserRefOut(user_id=deal.owner_id, name=deal.owner.name),
         target_product=deal.target_product,
         stage=deal.stage,
