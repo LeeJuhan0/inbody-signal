@@ -44,6 +44,7 @@ class Signal(Base):
     analysis_status: Mapped[AnalysisStatus] = mapped_column(
         enum_type(AnalysisStatus, "analysis_status"), default=AnalysisStatus.ANALYZING
     )
+    cluster_id: Mapped[UUID] = mapped_column(Uuid, default=ids.new_id, index=True)
 
     analysis: Mapped["SignalAnalysis | None"] = relationship(lazy="raise")
     restore: Mapped["SignalRestore | None"] = relationship(lazy="raise")

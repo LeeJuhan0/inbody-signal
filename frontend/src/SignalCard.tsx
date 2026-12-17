@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, query } from "./api";
 import { BUDGET_STAGE, CHUNK, DEPARTMENT_SOURCE, FACILITY, LOWERED, OUTCOME, PROCUREMENT, TIER, ago, daysAgo, krw } from "./labels";
@@ -109,7 +109,17 @@ function DepartmentForm({ signal, onSaved }: { signal: Signal; onSaved: () => vo
   );
 }
 
-export function SignalCard({ signal, onChanged, withComments = true }: { signal: Signal; onChanged: () => void; withComments?: boolean }) {
+export function SignalCard({
+  signal,
+  onChanged,
+  withComments = true,
+  toolbar,
+}: {
+  signal: Signal;
+  onChanged: () => void;
+  withComments?: boolean;
+  toolbar?: ReactNode;
+}) {
   const [showCases, setShowCases] = useState(false);
   const [editDepartment, setEditDepartment] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -156,6 +166,7 @@ export function SignalCard({ signal, onChanged, withComments = true }: { signal:
             )}
           </div>
         </header>
+        {toolbar}
         <div className="signal-body">
           {error && (
             <p className="error" role="alert">
@@ -271,5 +282,94 @@ export function SignalCard({ signal, onChanged, withComments = true }: { signal:
         </aside>
       )}
     </article>
+  );
+}
+
+export function ClusterCard({
+  signal,
+  onChanged,
+  mergeSource,
+  onMergeSource,
+}: {
+  signal: Signal;
+  onChanged: () => void;
+  mergeSource: string | null;
+  onMergeSource: (signalId: string | null) => void;
+}) {
+  const ids = [signal.id, ...signal.duplicates.map((duplicate) => duplicate.signalId)];
+  const [index, setIndex] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const shownId = ids[index] ?? signal.id;
+  const other = useLoad(() => (shownId === signal.id ? Promise.resolve(null) : api<SignalDetail>("GET", `/signals/${shownId}`)), [shownId]);
+  const shown = shownId === signal.id ? signal : (other.data ?? signal);
+
+  const act = async (path: string, body?: unknown) => {
+    try {
+      await api("POST", path, body);
+      setError(null);
+      setIndex(0);
+      onMergeSource(null);
+      onChanged();
+    } catch (reason) {
+      setError(messageOf(reason));
+    }
+  };
+
+  const toolbar = (
+    <div className="cluster-bar spread">
+      <div className="row">
+        {ids.length > 1 ? (
+          <>
+            <span>같은 사건 기사 {ids.length}건</span>
+            <button className="link" disabled={index === 0} onClick={() => setIndex(index - 1)} aria-label="이전 기사">
+              이전
+            </button>
+            <span className="caption">
+              {index + 1} / {ids.length}
+            </span>
+            <button className="link" disabled={index === ids.length - 1} onClick={() => setIndex(index + 1)} aria-label="다음 기사">
+              다음
+            </button>
+          </>
+        ) : (
+          <span className="caption">묶인 기사 없음</span>
+        )}
+        {(error ?? other.error) && <span className="error">{error ?? other.error}</span>}
+      </div>
+      <div className="row">
+        {ids.length > 1 && (
+          <button className="link quiet" onClick={() => act(`/signals/${shownId}/split`)}>
+            이 기사 묶음에서 빼기
+          </button>
+        )}
+        {mergeSource === null && (
+          <button className="link quiet" onClick={() => onMergeSource(signal.id)}>
+            다른 기사와 묶기
+          </button>
+        )}
+        {mergeSource !== null && ids.includes(mergeSource) && (
+          <button className="link quiet" onClick={() => onMergeSource(null)}>
+            묶기 취소
+          </button>
+        )}
+        {mergeSource !== null && !ids.includes(mergeSource) && (
+          <button className="link" onClick={() => act(`/signals/${mergeSource}/merge`, { targetSignalId: signal.id })}>
+            여기에 묶기
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <SignalCard
+      key={shown.id}
+      signal={shown}
+      toolbar={toolbar}
+      onChanged={() => {
+        void other.reload();
+        onChanged();
+      }}
+    />
   );
 }

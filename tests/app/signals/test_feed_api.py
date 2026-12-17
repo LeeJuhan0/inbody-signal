@@ -101,6 +101,7 @@ def test_카드에_판정과_원문_문장과_내_표시가_담긴다(
             "commentCount": 2,
             "myMarks": {"liked": False, "saved": True},
             "articleUrl": f"https://news.example.com/{signal_id}",
+            "duplicates": [],
         }
     ]
 

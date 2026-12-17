@@ -75,3 +75,25 @@ class ArticleFetchFailedError(DomainError):
             code="ARTICLE_FETCH_FAILED",
             message="기사 본문을 가져오지 못했습니다. 제목과 본문을 직접 넣어 주세요.",
         )
+
+
+class SignalAlreadyClusteredError(DomainError):
+    """이미 같은 묶음인 기사를 묶음, 409"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            code="SIGNAL_ALREADY_CLUSTERED",
+            message="이미 같은 묶음에 있는 기사입니다.",
+        )
+
+
+class SignalNotClusteredError(DomainError):
+    """묶이지 않은 기사를 묶음에서 뺌, 409"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            code="SIGNAL_NOT_CLUSTERED",
+            message="다른 기사와 묶이지 않은 기사입니다.",
+        )

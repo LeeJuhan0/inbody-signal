@@ -12,6 +12,8 @@ from app.signals.schemas import (
     SignalSubmitRequest,
     CaseOut,
     SignalDetailOut,
+    ClusterOut,
+    ClusterRequest,
     CommentOut,
     CommentRequest,
     DepartmentRequest,
@@ -107,6 +109,26 @@ async def restore_signal(
 ) -> ApiResponse[RestoreOut]:
     """무관으로 내려간 기사 되돌리기"""
     return ApiResponse(trace_id=trace_id, data=await service.restore_signal(session, user_id, signal_id))
+
+
+@router.post(
+    "/signals/{signal_id}/merge", response_model=ApiResponse[ClusterOut], dependencies=[Depends(deps.get_current_user_id)]
+)
+async def merge_cluster(
+    signal_id: UUID, request_body: ClusterRequest, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
+) -> ApiResponse[ClusterOut]:
+    """같은 사건의 기사끼리 묶기"""
+    return ApiResponse(trace_id=trace_id, data=await service.merge_cluster(session, signal_id, request_body))
+
+
+@router.post(
+    "/signals/{signal_id}/split", response_model=ApiResponse[ClusterOut], dependencies=[Depends(deps.get_current_user_id)]
+)
+async def split_cluster(
+    signal_id: UUID, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
+) -> ApiResponse[ClusterOut]:
+    """기사 한 건을 묶음에서 빼기"""
+    return ApiResponse(trace_id=trace_id, data=await service.split_cluster(session, signal_id))
 
 
 @router.put("/signals/{signal_id}/department", response_model=ApiResponse[DepartmentUpdateOut])

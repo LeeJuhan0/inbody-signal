@@ -13,7 +13,7 @@ from app.bids.enums import ProcurementStatus
 from app.bids.models import BidNotice
 from app.clients import article as article_client
 from app.clients import bedrock, naver
-from app.core import clock
+from app.core import clock, ids
 from app.core.config import get_settings
 from app.core.exceptions import ForbiddenError, RateLimitedError
 from app.core.schemas import ListData, PageOut, UserRefOut
@@ -26,7 +26,9 @@ from app.signals.enums import AnalysisStatus, CaseOutcome, LoweredReason, Tier, 
 from app.signals.exceptions import (
     ArticleFetchFailedError,
     OrganizationNotIdentifiedError,
+    SignalAlreadyClusteredError,
     SignalDuplicateError,
+    SignalNotClusteredError,
     SignalNotRestorableError,
 )
 from app.signals.models import Comment, Signal, SignalEval, SignalMark, TierJudgment
@@ -41,11 +43,14 @@ from app.signals.schemas import (
     SimilarCaseOut,
     WatchPointOut,
     ChunksOut,
+    ClusterOut,
+    ClusterRequest,
     CommentOut,
     CommentRequest,
     DepartmentOut,
     DepartmentRequest,
     DepartmentUpdateOut,
+    DuplicateOut,
     FeedData,
     MarksOut,
     PriceRangeOut,
@@ -68,10 +73,14 @@ async def list_feed(session: AsyncSession, user_id: UUID, tier: Tier, facility_t
     now_window_months = get_settings().now_window_months
     signals = await repository.list_analyzed_signals(session, facility_type)
     judged = [(signal, signal.judge_tier(today, now_window_months)) for signal in signals]
+    clusters: dict[UUID, list[tuple[Signal, TierJudgment]]] = {}
+    for pair in judged:
+        clusters.setdefault(pair[0].cluster_id, []).append(pair)
+    judged = [min(members, key=_representative_key) for members in clusters.values()]
     counts = Counter(judgment.tier for _, judgment in judged)
     in_tab = sorted(
         (pair for pair in judged if pair[1].tier == tier),
-        key=lambda pair: utils.feed_sort_key(_open_date(pair[0]), pair[0].published_at, pair[0].id),
+        key=_feed_sort_key,
     )
     on_page = in_tab[(page - 1) * size : page * size]
 
@@ -104,6 +113,7 @@ async def _cards(
         if signal.procurement and signal.procurement.first_bid_notice_no
     ] + [department.source_bid_notice_no for department in departments if department.source_bid_notice_no]
     notices = {notice.bid_notice_no: notice for notice in await bids_repository.list_notices(session, notice_nos)}
+    members = await repository.list_cluster_members(session, [signal.cluster_id for signal, _ in on_page])
 
     return [
         SignalCardOut(
@@ -130,6 +140,7 @@ async def _cards(
             comment_count=comment_counts.get(signal.id, 0),
             my_marks=_marks_out(marks.get(signal.id)),
             article_url=signal.article_url,
+            duplicates=_duplicates_out(signal, members),
         )
         for signal, judgment in on_page
     ]
@@ -284,6 +295,55 @@ async def update_department(
         session, signal.analysis.organization_id, facility_type, request.name, request.phone, user_id
     )
     return DepartmentUpdateOut(signal_id=signal.id, department=_department_out(signal, [department], {}))
+
+
+async def merge_cluster(session: AsyncSession, signal_id: UUID, request: ClusterRequest) -> ClusterOut:
+    """기사의 묶음을 상대 기사의 묶음에 합침"""
+    locked = {
+        locked_id: await repository.lock_signal(session, locked_id)
+        for locked_id in sorted({signal_id, request.target_signal_id})
+    }
+    signal, target = locked[signal_id], locked[request.target_signal_id]
+    if signal.cluster_id == target.cluster_id:
+        raise SignalAlreadyClusteredError()
+
+    await repository.move_cluster(session, signal.cluster_id, target.cluster_id)
+    members = await repository.list_cluster_members(session, [target.cluster_id])
+    return ClusterOut(signal_id=signal.id, duplicates=[_duplicate_out(member) for member in members if member.id != signal.id])
+
+
+async def split_cluster(session: AsyncSession, signal_id: UUID) -> ClusterOut:
+    """기사 한 건을 묶음에서 빼 혼자인 묶음으로"""
+    signal = await repository.lock_signal(session, signal_id)
+    if len(await repository.list_cluster_members(session, [signal.cluster_id])) < 2:
+        raise SignalNotClusteredError()
+
+    signal.cluster_id = ids.new_id()
+    return ClusterOut(signal_id=signal.id, duplicates=[])
+
+
+def _representative_key(pair: tuple[Signal, TierJudgment]) -> Any:
+    """묶음 안에서 카드로 보일 기사를 고르는 순서"""
+    return utils.representative_key(pair[0].deal is not None, pair[1].tier, _feed_sort_key(pair))
+
+
+def _feed_sort_key(pair: tuple[Signal, TierJudgment]) -> Any:
+    """탭 안에서 카드를 늘어놓는 순서"""
+    return utils.feed_sort_key(_open_date(pair[0]), pair[0].published_at, pair[0].id)
+
+
+def _duplicates_out(signal: Signal, members: list[Signal]) -> list[DuplicateOut]:
+    """같은 묶음의 다른 기사들"""
+    return [
+        _duplicate_out(member) for member in members if member.cluster_id == signal.cluster_id and member.id != signal.id
+    ]
+
+
+def _duplicate_out(signal: Signal) -> DuplicateOut:
+    """묶음에 든 기사 한 건의 요약"""
+    return DuplicateOut(
+        signal_id=signal.id, title=signal.title, publisher=signal.publisher, published_at=signal.published_at
+    )
 
 
 def _comment_out(comment: Comment, author_name: str, user_id: UUID) -> CommentOut:
@@ -495,6 +555,13 @@ async def save_analysis(
     query = dict(zip(chunks, vectors, strict=True))
     case_ids = await asyncio.to_thread(utils.rank_similar_cases, query, candidates, _SIMILAR_CASE_COUNT)
     await repository.replace_similar_cases(session, signal_id, case_ids)
+    window = timedelta(days=utils.DUPLICATE_WINDOW_DAYS)
+    nearby = await repository.list_duplicate_candidates(
+        session, signal_id, signal.published_at - window, signal.published_at + window
+    )
+    duplicate_id = await asyncio.to_thread(utils.nearest_duplicate, vectors, nearby)
+    if duplicate_id is not None:
+        signal.cluster_id = (await repository.get_signal(session, duplicate_id)).cluster_id
     signal.analysis_status = AnalysisStatus.DONE
 
 

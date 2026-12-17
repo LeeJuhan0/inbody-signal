@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from app.core import ids
 from app.signals import utils
 
 _BODY = "군은 ‘치유의 숲’을 조성한다.\n총사업비는 48억 원이다. 오는 8월 준공한다."
@@ -47,3 +48,13 @@ def test_참고_사례는_칸별_최대_유사도의_합이_큰_순이고_없는
     candidates = {far: [[-1.0, 0.0]], half: [[1.0, 0.0]], near: [[1.0, 0.0], [0.0, 1.0]]}
 
     assert utils.rank_similar_cases(query, candidates, 2) == [near, half]
+
+
+def test_칸_수가_달라도_겹치는_칸이_같으면_중복이고_기준_아래면_아니다():
+    same, partial, other = ids.new_id(), ids.new_id(), ids.new_id()
+    query = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+
+    assert utils.nearest_duplicate(query, {same: [[1.0, 0.0, 0.0]], other: [[0.0, 0.0, 1.0]]}) == same
+    assert utils.nearest_duplicate(query, {partial: [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]}) is None
+    assert utils.nearest_duplicate(query, {}) is None
+    assert utils.nearest_duplicate([], {same: [[1.0, 0.0, 0.0]]}) is None
