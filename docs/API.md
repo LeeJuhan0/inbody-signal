@@ -348,7 +348,8 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 1. 4.5의 카드 필드를 모두 포함하고 아래 4개 필드를 더한다.
 2. `similarCases`는 유사도 높은 순 최대 3건이다. **유사도 숫자는 응답에 넣지 않는다.**
 3. `watchPoints`: 빈 청크 칸마다 1건(`emptyChunk`), 가장 비슷한 사례가 음성이면 그 사례 제목과 사유(`negativeNeighbor`), 무관 판정이면 "주제 유형이 기타"(`irrelevant`).
-4. 분석 중인 기사(4.8의 `analyzing`)는 404로 본다.
+4. 분석 중인 기사(4.8의 `analyzing`)는 404로 본다. 분석에 실패한 기사도 같다.
+5. `watchPoints`의 순서는 빈 칸, 음성 이웃, 무관 판정이다. 빈 칸은 `budgetAmount`·`budgetStage`·`need`·`timeline` 네 칸만 본다(요약 제외). 음성 이웃 문장은 `가장 비슷한 사례 "제목"의 결과는 사후 기사입니다.` 꼴이다 `초안`.
 
 **응답** 200
 
@@ -413,7 +414,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
         "outcome": "ordered",
         "noticeDate": "2025-06-13",
         "leadDays": 17,
-        "awardAmountKrw": 47000000
+        "budgetKrw": 47000000
       },
       {
         "caseId": "12",
@@ -423,7 +424,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
         "outcome": "ordered",
         "noticeDate": "2026-05-14",
         "leadDays": 372,
-        "awardAmountKrw": 62000000
+        "budgetKrw": 62000000
       },
       {
         "caseId": "31",
@@ -433,7 +434,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
         "outcome": "postOpening",
         "noticeDate": null,
         "leadDays": null,
-        "awardAmountKrw": null
+        "budgetKrw": null
       }
     ]
   }
@@ -456,7 +457,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | similarCases[].outcome | string | N | 사례의 결과(5절) |
 | similarCases[].noticeDate | string | Y | 공고일 |
 | similarCases[].leadDays | number | Y | 기사에서 공고까지 걸린 날 수 |
-| similarCases[].awardAmountKrw | number | Y | 낙찰 금액(원) |
+| similarCases[].budgetKrw | number | Y | 공고의 배정 예산(원). 낙찰 금액은 수집하지 않는다 — 확정(2026-12-17) |
 
 **오류 응답**
 
@@ -804,6 +805,8 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 3. 저장된 본문이 없으면 `body` null, `highlights` 빈 배열, `articleUrl`만 쓴다.
 4. 공고가 없는 사례는 `result` null.
 5. 유사도 숫자는 내리지 않는다.
+6. `publisher`와 `body`는 그 사례가 서비스 안의 기사에서 환류된 경우에만 있다. 기존 데이터셋에서 온 행은 둘 다 null이다 `초안`.
+7. `notes`는 지금 "기사에서 공고까지 N일 걸렸다." 한 가지만 계산해 내린다. 사람이 적은 참고 사항을 저장하는 칸은 없다 `초안`.
 
 **응답** 200 (예시의 `body`는 한 문장으로 줄였다)
 
@@ -827,7 +830,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
       "noticeNo": "R25BK00854354-000",
       "noticeTitle": "남원시 건강생활지원센터 운영 장비 구입",
       "noticeDate": "2025-05-19",
-      "awardAmountKrw": 57263570,
+      "budgetKrw": 57263570,
       "winnerType": "otherVendorBrandUnknown"
     },
     "notes": [
@@ -854,7 +857,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | result.noticeNo | string | Y | 공고번호-차수. `result` 자체가 null일 수 있다 |
 | result.noticeTitle | string | Y | 공고명 |
 | result.noticeDate | string | Y | 공고일 |
-| result.awardAmountKrw | number | Y | 공고 전체 낙찰 금액(원) |
+| result.budgetKrw | number | Y | 공고의 배정 예산(원) — 확정(2026-12-17) |
 | result.winnerType | string | Y | 수주 결과(5절). 확인 전이면 null |
 | notes | string[] | N | 참고할 점. 없으면 빈 배열 |
 
@@ -2094,7 +2097,7 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | ⑮ | 카드 부분 실패 표현 | 과거 공고 금액을 못 불러올 때 `priceRange:null` + `partialErrors`로 알리고 `GET /signals/{signalId}`로 다시 시도(초안). 별도 엔드포인트로 뺄지 |
 | ⑯ | 담당 부서 추가 필드 | `department.sourceUrl`, `referenceDeptTypes`(같은 시설 유형의 발주 부서 종류)는 SIG-30 수용 기준을 채우려고 더한 초안 |
 | ⑰ | facilityType 목록 | 현재 데이터셋의 값으로 만든 초안. 저장값이 자유 문자열이라 목록·영문 표기 확정 필요 |
-| ⑱ | 유사 사례 outcome | PRD는 발주됨/사후 기사/공고 미확인 3종만 적었다. 데이터셋에는 품목불일치·무관 사례도 있어 `itemMismatch`·`irrelevant`를 더했다(초안). 무관 사례를 후보에서 뺄지 |
+| ⑱ | 유사 사례 outcome | PRD는 발주됨/사후 기사/공고 미확인 3종만 적었다. 데이터셋에는 품목불일치·무관 사례도 있어 `itemMismatch`·`irrelevant`를 더했다(초안). 무관 사례도 참고 사례에 포함한다 — 확정(2026-12-17) |
 | ⑲ | 영업 건 목록 `status` | `open`/`closed`/`all`(기본 `open`)은 초안. 프로필 숫자와 영업 진행 화면 건수를 같은 기준으로 맞추려고 넣었다 |
 | ⑳ | 연락처 처리 | 미팅을 "안 잡힘"으로 바꾸면 저장된 연락처를 지우는 것은 초안. 열람 범위(담당자·운영자)와 종결 후 1년 삭제는 PRD 열린 질문 10 |
 | ㉑ | 제약 값 | 목록 페이지네이션은 확정(2026-12-16): 오프셋 통일(`page`·`size`, 기본 20, 1~100). 길이 상한(댓글 외), 레이트리밋 수치, 댓글 정렬(오래된 순), 프로필에서 이메일 비공개, 문의 `type`은 모두 초안 |
