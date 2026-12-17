@@ -28,4 +28,5 @@ research/
 | 1 | `python3 research/scripts/collect.py api` | 입찰공고 수집. `.env` 의 `DATA_GO_KR_KEY` 필요 |
 | 2 | `python3 research/scripts/match_bids.py` | 기사와 공고 대조, `schema.sql` 의 해당 구간 갱신. 끝에 `backfill_predicted.py` 를 부른다 |
 | 3 | `python3 research/scripts/evaluate.py tfidf` | 유사 사례 검색 평가. 모델 이름을 주면 그 임베딩으로 평가 |
+| 4 | `poetry run python -m scripts.import_research_dataset` | `schema.sql` 의 평가 데이터 79건, 청크와 임베딩, 입찰공고를 서비스 DB 로 옮긴다. 다시 돌려도 이미 있는 행은 건너뛴다 |
 | 4 | `python3 research/scripts/analyze.py` | 메타데이터와 발주 여부의 상관분석 |
