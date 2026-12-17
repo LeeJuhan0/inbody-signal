@@ -1,16 +1,20 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.admin.models import DailySignalStat, DailyUserStat
+from app.auth.models import User
+from app.bids.models import SignalProcurement
 from app.deals.enums import DealStage
 from app.deals.models import Deal, DealResult, DealStageHistory
 from app.inquiries.enums import InquiryStatus
 from app.inquiries.models import Inquiry
 from app.signals.enums import AnalysisStatus
-from app.signals.models import Signal, SignalRestore
+from app.signals.models import Signal, SignalAnalysis, SignalRestore
+
+type DealFact = tuple[Deal, str, Signal, SignalAnalysis | None, date | None, DealResult | None]
 
 
 def list_signals_created(session: Session, start: datetime, end: datetime) -> list[Signal]:
@@ -123,3 +127,58 @@ def count_open_inquiries(session: Session) -> int:
     """아직 처리하지 않은 문의 수"""
     statement = select(func.count()).select_from(Inquiry).where(Inquiry.status == InquiryStatus.OPEN)
     return session.scalar(statement) or 0
+
+
+def _deal_facts() -> Select[DealFact]:
+    """영업 건과 집계에 쓰는 딸린 값 조회"""
+    return (
+        select(Deal, User.name, Signal, SignalAnalysis, SignalProcurement.first_notice_date, DealResult)
+        .join(User, User.id == Deal.owner_id)
+        .join(Signal, Signal.id == Deal.signal_id)
+        .outerjoin(SignalAnalysis, SignalAnalysis.signal_id == Signal.id)
+        .outerjoin(SignalProcurement, SignalProcurement.signal_id == Signal.id)
+        .outerjoin(DealResult, DealResult.deal_id == Deal.id)
+    )
+
+
+def list_deal_facts(session: Session) -> list[DealFact]:
+    """모든 영업 건의 집계용 값"""
+    return [(row[0], row[1], row[2], row[3], row[4], row[5]) for row in session.execute(_deal_facts())]
+
+
+def list_owner_deal_facts(session: Session, owner_id: UUID, offset: int, limit: int) -> list[DealFact]:
+    """한 담당자의 영업 건을 담당 지정 최신순으로 한 페이지"""
+    statement = _deal_facts().where(Deal.owner_id == owner_id)
+    statement = statement.order_by(Deal.created_at.desc(), Deal.id.desc()).offset(offset).limit(limit)
+    return [(row[0], row[1], row[2], row[3], row[4], row[5]) for row in session.execute(statement)]
+
+
+def count_owner_deals(session: Session, owner_id: UUID) -> int:
+    """한 담당자가 맡은 영업 건 수"""
+    return session.scalar(select(func.count()).select_from(Deal).where(Deal.owner_id == owner_id)) or 0
+
+
+def list_stage_entries(session: Session, deal_ids: list[UUID]) -> list[tuple[UUID, DealStage, datetime]]:
+    """영업 건들의 단계 진입 기록을 시간순으로"""
+    statement = (
+        select(DealStageHistory.deal_id, DealStageHistory.stage, DealStageHistory.entered_at)
+        .where(DealStageHistory.deal_id.in_(deal_ids))
+        .order_by(DealStageHistory.entered_at)
+    )
+    return [(deal_id, stage, entered_at) for deal_id, stage, entered_at in session.execute(statement)]
+
+
+def sum_user_stats_by_user(session: Session, first_day: date, last_day: date) -> dict[UUID, tuple[int, int, int, int]]:
+    """담당자별 기간의 담당 지정, 종결, 수주 건수와 계약 금액 합"""
+    statement = (
+        select(
+            DailyUserStat.user_id,
+            func.sum(DailyUserStat.claimed_count),
+            func.sum(DailyUserStat.closed_count),
+            func.sum(DailyUserStat.won_count),
+            func.sum(DailyUserStat.contract_amount_krw),
+        )
+        .where(DailyUserStat.stat_date >= first_day, DailyUserStat.stat_date <= last_day)
+        .group_by(DailyUserStat.user_id)
+    )
+    return {row[0]: (int(row[1]), int(row[2]), int(row[3]), int(row[4])) for row in session.execute(statement)}
