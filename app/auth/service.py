@@ -18,7 +18,7 @@ from app.auth.exceptions import (
     RefreshTokenInvalidError,
 )
 from app.auth.models import RefreshToken
-from app.auth.schemas import IdentityOut, LoginRequest, MeOut, TokenOut
+from app.auth.schemas import IdentityOut, LoginRequest, MeOut, SignupOut, SignupRequest, TokenOut
 from app.core import clock, ids
 from app.core.config import get_settings
 from app.core.exceptions import UnauthorizedError
@@ -139,6 +139,12 @@ async def create_account(session: AsyncSession, login_id: str, name: str, passwo
     user = await repository.save_user(session, name, role)
     repository.save_password_identity(session, user.id, login_id, password_hash)
     return user.id
+
+
+async def signup(session: AsyncSession, request: SignupRequest) -> SignupOut:
+    """화면에서 가입하는 일반 계정"""
+    user_id = await create_account(session, request.login_id.strip(), request.name.strip(), request.password, False)
+    return SignupOut(user_id=user_id)
 
 
 async def ensure_admin(session: AsyncSession, user_id: UUID) -> UUID:
