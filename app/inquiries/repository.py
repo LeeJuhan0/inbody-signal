@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import Select, func, select
@@ -62,3 +63,9 @@ async def get_inquiry(session: AsyncSession, inquiry_id: UUID) -> Inquiry:
     if inquiry is None:
         raise InquiryNotFoundError()
     return inquiry
+
+
+async def count_inquiries_since(session: AsyncSession, author_id: UUID, since: datetime) -> int:
+    """사용자가 그 시각 뒤에 보낸 문의 수"""
+    statement = select(func.count()).where(Inquiry.author_id == author_id, Inquiry.created_at > since)
+    return await session.scalar(statement) or 0
