@@ -95,7 +95,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .chunks { display: grid; grid-template-columns: 84px 1fr; gap: 12px 16px; font-size: 13px; border-top: 1px solid var(--border); padding-top: 18px; }
 .chunks dt { color: var(--text-sub); }
 .chunks dd { margin: 0; }
-.chunks dd.empty { color: var(--text-sub); }
+.chunks dd.empty { color: var(--text-sub); padding: 0; text-align: left; }
 .case-row { display: grid; grid-template-columns: 84px 1fr auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid #efefef; font-size: 13px; }
 .case-row .title { font-weight: 700; font-size: 15px; }
 .signal-foot { padding: 14px 32px 18px; border-top: 1px solid var(--border); font-size: 13px; }
