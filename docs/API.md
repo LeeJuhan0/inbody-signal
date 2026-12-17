@@ -230,6 +230,9 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 1. 기사는 한 탭에만 들어간다. 판정 규칙은 5.1절.
 2. 내려간 기사도 숨기지 않는다. `loweredReason`과 근거(`procurement`)를 함께 내린다.
 3. `counts`는 `facilityType`·`saved` 필터를 적용한 뒤의 탭별 건수다 `초안`.
+4. 같은 사건을 다룬 기사는 한 묶음이고 묶음마다 카드 한 장만 내린다. 건수도 묶음 수로 센다. 묶음의 나머지 기사는 `duplicates`에 최근 발행 순으로 싣고, 화면은 4.6을 불러 카드에서 넘겨 본다.
+5. 묶음의 카드로 내리는 기사는 이 순서로 고른다 `초안`: 담당자가 지정된 기사, 그다음 단계가 높은 기사(`now` > `watch` > `lowered`), 그다음 피드 정렬 순서. 묶음은 그 기사의 탭에만 나온다.
+6. 묶음은 분석이 끝날 때 자동으로 만든다. 새 기사와 발행일이 앞뒤 30일 안인 분석 끝난 기사 가운데 유사도가 가장 높은 기사의 유사도가 0.6 이상이면 그 기사의 묶음에 넣는다 `초안`. 유사도는 참고 사례(4.6)와 같은 청크 임베딩으로 재되, 칸별 최대 코사인을 칸 수로 평균 내고 양방향 가운데 큰 값을 쓴다. 청크 칸이 2개뿐인 기사는 참고 사례 식(칸마다 0.2를 곱한 합)으로 최대 0.4밖에 나오지 않기 때문이다. 기준 0.6은 수집 기사 69건에서 잰 값이다(같은 사건 쌍이 모두 0.6 이상, 다른 사건 쌍의 최고가 0.58). 자동 묶음이 틀리면 사람이 4.34·4.35로 고친다.
 4. `priceRange`는 같은 시설 유형의 과거 공고 금액 범위다 — 확정(2026-12-17). 평가 데이터(`signal_evals`)에서 시설 유형이 같고 공고번호가 있는 건을 찾아, 그 공고(`bid_notices`)의 배정 예산으로 최소·최대·건수를 낸다. 예산이 없는 공고는 세지 않는다. 사례가 없으면 null. `partialErrors`는 아직 내리지 않는다(보류).
 6. 담당 부서는 담당자 입력, 기사 문장, 과거 공고 순으로 처음 있는 것을 쓴다 — 확정(2026-12-17). 담당자가 고친 값의 신뢰도가 가장 높다. 담당자 입력과 과거 공고는 같은 기관의 것만 보고, 시설 유형이 같은 줄이 공통 줄보다 먼저다. 셋 다 없으면 `source`가 `unknown`이고 이름은 null이다. `referenceDeptTypes`는 출처가 정해지지 않아 내리지 않는다(보류).
 7. `noticeUrl`과 `department.sourceUrl`은 공고를 수집할 때 나라장터 API가 준 상세 주소(`bid_notices.notice_url`)다 — 확정(2026-12-17). 서버가 주소를 조립하지 않는다.
@@ -286,7 +289,10 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
         "commentCount": 2,
         "myMarks": { "liked": false, "saved": true },
         "partialErrors": [],
-        "articleUrl": "https://www.newstnt.com/news/articleView.html?idxno=709024"
+        "articleUrl": "https://www.newstnt.com/news/articleView.html?idxno=709024",
+        "duplicates": [
+          { "signalId": "306", "title": "정읍 치유의 숲 8월 준공", "publisher": "예시일보", "publishedAt": "2026-04-13" }
+        ]
       }
     ],
     "page": { "page": 1, "size": 20, "totalItems": 4, "totalPages": 1 }
@@ -332,6 +338,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | items[].myMarks.liked / saved | boolean | N | 내 관심·저장 표시. 본인에게만 보인다 `초안` (후순위 — Could) |
 | items[].partialErrors | string[] | N | 불러오지 못한 부분의 필드 이름. 정상이면 빈 배열 `초안` |
 | items[].articleUrl | string | N | 원문 주소 |
+| items[].duplicates[] | object[] | N | 같은 묶음의 다른 기사 `{signalId, title, publisher, publishedAt}`. 최근 발행 순. 없으면 빈 배열 |
 | page.page / size / totalItems / totalPages | number | N | 페이지 정보(3.1절). `totalItems`는 요청한 `tier` 탭의 건수 |
 
 **오류 응답**
@@ -1940,6 +1947,84 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 |---|---|---|
 | 400 | `INVALID_REQUEST` | `from`·`to` 형식 오류, `from`이 `to`보다 늦음 |
 
+### 4.34 기사 묶기 — `POST /signals/{signalId}/merge`
+
+**기본 정보**
+
+| 항목 | 값 |
+|---|---|
+| Method | POST |
+| URL | `/api/signals/{signalId}/merge` |
+| 권한 | 로그인 사용자 모두 `초안` |
+| 설명 | 같은 사건을 다룬 기사끼리 한 묶음으로 합친다 |
+| 관련 기능 | SIG-36 |
+
+**요청**
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| targetSignalId | string | Y | 합칠 상대 기사 id |
+
+**비즈니스 규칙**
+
+1. `signalId`가 든 묶음의 기사 전부를 `targetSignalId`의 묶음으로 옮긴다. 카드 두 장을 합치면 양쪽에 묶여 있던 기사가 모두 한 묶음이 된다.
+2. 사람이 묶은 것은 자동 묶기가 다시 풀지 않는다. 자동 묶기는 새로 분석한 기사 한 건에만 적용한다.
+3. 누가 묶었는지는 기록하지 않는다 `초안`.
+
+**응답** 200
+
+```json
+{
+  "traceId": "01JF4T8Q2M7X9K3B5N6P0R1S2V",
+  "data": {
+    "signalId": "305",
+    "duplicates": [
+      { "signalId": "306", "title": "정읍 치유의 숲 8월 준공", "publisher": "예시일보", "publishedAt": "2026-04-13" }
+    ]
+  }
+}
+```
+
+| 필드 | 타입 | Null | 설명 |
+|---|---|---|---|
+| signalId | string | N | 기사 id |
+| duplicates[] | object[] | N | 합친 뒤 같은 묶음의 다른 기사(4.5와 같은 모양) |
+
+**오류 응답**
+
+| HTTP | code | 상황 |
+|---|---|---|
+| 404 | `SIGNAL_NOT_FOUND` | 두 기사 중 하나가 없음 |
+| 409 | `SIGNAL_ALREADY_CLUSTERED` | 이미 같은 묶음(자기 자신 포함) |
+
+### 4.35 묶음에서 빼기 — `POST /signals/{signalId}/split`
+
+**기본 정보**
+
+| 항목 | 값 |
+|---|---|
+| Method | POST |
+| URL | `/api/signals/{signalId}/split` |
+| 권한 | 로그인 사용자 모두 `초안` |
+| 설명 | 잘못 묶인 기사 한 건을 묶음에서 뺀다 |
+| 관련 기능 | SIG-36 |
+
+**요청** 본문 없음.
+
+**비즈니스 규칙**
+
+1. 그 기사 한 건만 혼자인 새 묶음이 되고 나머지는 그대로 묶여 있다.
+2. 뺀 기사는 다시 자동으로 묶이지 않는다. 다만 나중에 들어온 새 기사가 이 기사와 가장 비슷하면 이 기사의 묶음에 들어온다.
+
+**응답** 200. 4.34와 같은 모양이고 `duplicates`는 빈 배열이다.
+
+**오류 응답**
+
+| HTTP | code | 상황 |
+|---|---|---|
+| 404 | `SIGNAL_NOT_FOUND` | 없는 기사 |
+| 409 | `SIGNAL_NOT_CLUSTERED` | 다른 기사와 묶이지 않은 기사 |
+
 ### 운영 작업은 HTTP API로 만들지 않는다
 
 뉴스 수집(SIG-20), 규칙 필터(SIG-21), 5청크·주제 유형 추출(SIG-22), 임베딩·유사 사례 계산(SIG-23), 나라장터 공고 수집·조달 대조(SIG-25, SIG-29의 수집 부분), 평가 재실행(SIG-26), 기관명 대응표 수정, 계정 생성·사용 중지는 화면이 없는 내부 배치·스크립트·설정으로 처리한다. 관리자 API(4.25~4.33)는 조회와 문의 처리만 하고 이 작업들을 실행하지 않는다. 이 작업들의 결과는 위 조회 API의 응답(`tier`, `chunks`, `procurement`, `similarCases` 등)으로만 드러난다.
@@ -2053,6 +2138,8 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | GET | `/signals/{signalId}/analysis` | 분석 상태 조회 |
 | POST | `/signals/{signalId}/restore` | 무관 되돌리기 |
 | PUT | `/signals/{signalId}/department` | 담당 부서 고쳐 적기 |
+| POST | `/signals/{signalId}/merge` | 같은 사건 기사 묶기 |
+| POST | `/signals/{signalId}/split` | 묶음에서 기사 빼기 |
 | POST | `/signals/{signalId}/claim` | 담당 지정(영업 건 생성) |
 | GET | `/signals/{signalId}/comments` | 댓글 목록 |
 | POST | `/signals/{signalId}/comments` | 댓글 등록 |
@@ -2102,6 +2189,8 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | `VERSION_CONFLICT` | 409 | 읽은 뒤 다른 요청이 먼저 고친 영업 건·문의. `details.currentVersion`(2.4 동시 수정) |
 | `SIGNAL_DUPLICATE` | 409 | 이미 등록된 기사 주소. `details.signalId` |
 | `SIGNAL_NOT_RESTORABLE` | 409 | 무관으로 내려간 기사가 아님 |
+| `SIGNAL_ALREADY_CLUSTERED` | 409 | 이미 같은 묶음인 기사를 묶음(4.34) |
+| `SIGNAL_NOT_CLUSTERED` | 409 | 묶이지 않은 기사를 묶음에서 뺌(4.35) |
 | `ORGANIZATION_NOT_IDENTIFIED` | 409 | 기관을 찾지 못한 기사에 부서를 적음(4.10) `초안` |
 | `ARTICLE_FETCH_FAILED` | 422 | 기사 본문 수집 실패 |
 | `RATE_LIMITED` | 429 | 분당 상한 초과. `Retry-After` 헤더 |
@@ -2156,3 +2245,4 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | 2026-12-17 | 기사 넣기(4.7)·분석 상태 조회(4.8) 구현에 맞춰 주소 길이 1,000자, 수집 실패 조건, 멈춘 분석 재접수, 발행일 정하는 순서 추가. 추출 모델 Claude Sonnet 4.6 확정 | 이주한 |
 | 2026-12-17 | 기사 넣기(4.7)의 분석 끝에 조달 대조를 붙임 | 이주한 |
 | 2026-12-17 | 사용자별 분당 상한 적용: 기사 넣기 5, 댓글 20, 문의 3(초안) | 이주한 |
+| 2026-12-18 | 중복 기사 묶음 추가: 피드 카드 `duplicates`, 기사 묶기(4.34), 묶음에서 빼기(4.35), 자동 묶기 기준(초안) | 이주한 |

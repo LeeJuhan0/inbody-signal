@@ -189,11 +189,13 @@ Table signals {
   body text [note: '기사 본문 저작권 방침 미정']
   submitted_by_id uuid [ref: > users.id, note: '직접 넣은 담당자 수집이면 비움']
   analysis_status analysis_status [not null, default: 'analyzing', note: '분석 진행 상태']
+  cluster_id uuid [not null, note: '중복 묶음 같은 값이면 같은 사건']
   created_at timestamptz [not null, note: '피드 등록 시각']
   updated_at timestamptz [not null, note: '수정 시각']
 
   indexes {
     published_at
+    cluster_id
   }
   Note: '원문만 둔다. 단계(tier)는 저장하지 않고 엔티티의 계산 메서드가 낸다'
 }
