@@ -48,7 +48,7 @@ Content-Type: application/json
 | null 규칙 | 기사에 없는 청크는 키를 유지하고 값 null(화면은 "기사에 없음"). 지어낸 값을 넣지 않는다 |
 | 개인정보 | 상대 담당자 연락처는 권한(해당 건 담당자·운영자)이 없으면 필드 자체를 null로 내리고 `contactVisible:false` |
 | 응답 지연 | 기사 분석은 비동기: 접수(202) 후 상태 조회 |
-| 레이트리밋 | 사용자별 분당 상한 `초안`: 기사 넣기 5건, 댓글 20개, 문의 3건. 그 사용자가 지난 60초에 저장한 행 수로 센다(따로 저장소를 두지 않는다). 초과 시 429 `RATE_LIMITED` + `Retry-After: 60` 헤더 |
+| 레이트리밋 | 사용자별 분당 상한 `초안`: 기사 넣기 5건, 댓글 20개, 문의 3건. 그 사용자가 지난 60초에 저장한 행 수로 센다(따로 저장소를 두지 않는다). 초과 시 429 `RATE_LIMITED` + `Retry-After: 60` 헤더. 이와 별개로 nginx 가 기사 넣기(`POST /signals`)를 IP 기준과 `Authorization` 헤더 기준 각각 분당 5회로 제한한다 — 확정(2026-12-18). Bedrock 비용 때문이다. 요청 제한을 더 넣을 때는 서버 코드가 아니라 nginx 에 둔다 |
 | traceId | 모든 응답 본문 최상위. 204는 `X-Trace-Id` 헤더 |
 
 ### 2.3 사용자·로그인 수단·토큰
@@ -1469,6 +1469,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
         { "topicType": "other", "positive": 1, "negative": 6, "irrelevant": 17 }
       ]
     },
+    "clustering": { "autoCount": 73, "mergeCount": 2, "splitCount": 1 },
     "similarity": {
       "preArticleAuc": 0.44,
       "runs": [
@@ -1511,6 +1512,9 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | ruleFilter.restoreCount | number | N | 기간 안에 담당자가 무관을 되돌린(4.9) 건수. 규칙 오판의 대리 지표다 |
 | ruleFilter.topicTypeByLabel[].topicType | string | N | 주제 유형(5절) |
 | ruleFilter.topicTypeByLabel[].positive / negative / irrelevant | number | N | 그 주제 유형의 라벨별 건수(교차표) |
+| clustering.autoCount | number | N | 기간 안에 자동으로 기존 묶음에 들어간 기사 수 |
+| clustering.mergeCount | number | N | 기간 안에 사람이 묶은 횟수(4.34). 자동 묶기가 놓친 건의 대리 지표다 |
+| clustering.splitCount | number | N | 기간 안에 사람이 묶음에서 뺀 횟수(4.35). 자동 묶기가 잘못 묶은 건의 대리 지표다 |
 | similarity.preArticleAuc | number | Y | (지금은 항상 null이다. 값을 저장하는 곳이 없어 평가 스크립트를 만들 때 정한다 `초안`) 성공 유사도로 양성과 음성·발주없음을 가르는 구분력(AUC). 0.5가 무작위다. 계산한 적이 없으면 null. 기간과 무관하게 전체 데이터셋 기준이다. **서비스 판정에는 쓰지 않는다** |
 | similarity.runs[].evaluatedAt | string | N | 평가 실행일. `runs`는 기간과 무관하게 전체 데이터셋 기준이다 |
 | similarity.runs[].embeddingModel | string | N | 임베딩 모델 이름 |
@@ -2069,7 +2073,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 1. `signalId`가 든 묶음의 기사 전부를 `targetSignalId`의 묶음으로 옮긴다. 카드 두 장을 합치면 양쪽에 묶여 있던 기사가 모두 한 묶음이 된다.
 2. 사람이 묶은 것은 자동 묶기가 다시 풀지 않는다. 자동 묶기는 새로 분석한 기사 한 건에만 적용한다.
-3. 누가 묶었는지는 기록하지 않는다 `초안`.
+3. 자동으로 묶인 것, 사람이 묶은 것, 사람이 뺀 것을 한 건씩 기록한다(`signal_cluster_edits`: 기사, 사용자, 경로, 시각). 사람이 고친 횟수가 자동 묶기의 품질 지표다(4.26 `clustering`).
 
 **응답** 200
 
@@ -2353,3 +2357,4 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | 2026-12-18 | 회원가입(4.2) 추가. 일반 계정만 만들고 관리자 계정은 스크립트 유지 | 이주한 |
 | 2026-12-18 | 탭 이름 "내려간 것"을 "보류"로 변경(API 값 `lowered`는 유지), 담당자 보류(4.36)와 `loweredReason` `held` 추가, 다시 올리기(4.9) 대상에 `held` 추가 | 이주한 |
 | 2026-12-18 | 지금 연락으로 올리기(4.37) 추가, 보류와 함께 "담당자가 정한 단계"로 통합, 카드에 `overridden` 추가, 오류 코드 `SIGNAL_NOT_HOLDABLE`을 `SIGNAL_ALREADY_IN_TIER`로 변경 | 이주한 |
+| 2026-12-18 | 묶기와 빼기 기록(`signal_cluster_edits`)과 판정 품질의 `clustering` 추가. 기사 넣기에 nginx 분당 5회 제한(IP, 토큰 각각) | 이주한 |

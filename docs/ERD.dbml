@@ -48,6 +48,11 @@ Enum lowered_reason {
   post_opening
   held
 }
+Enum cluster_action {
+  auto
+  merge
+  split
+}
 Enum bid_timing {
   before_published
   after_published
@@ -278,6 +283,20 @@ Table signal_overrides {
   updated_at timestamptz [not null, note: '수정 시각']
 
   Note: '행이 있으면 규칙보다 먼저 이 단계로 판정한다. 되돌리면 지운다'
+}
+
+Table signal_cluster_edits {
+  id uuid [pk, note: '기본키 시간순 UUID v7']
+  signal_id uuid [not null, ref: > signals.id, note: '묶이거나 빠진 기사']
+  user_id uuid [ref: > users.id, note: '묶거나 뺀 사용자 자동이면 비움']
+  action cluster_action [not null, note: '자동 묶기 사람이 묶기 사람이 빼기']
+  created_at timestamptz [not null, note: '일어난 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    created_at
+  }
+  Note: '자동 묶기의 품질을 사람이 고친 횟수로 잰다'
 }
 
 Table signal_similar_cases {
