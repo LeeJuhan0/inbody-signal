@@ -375,6 +375,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | items[].myMarks.liked / saved | boolean | N | 내 관심·저장 표시. 본인에게만 보인다 `초안` (후순위 — Could) |
 | items[].partialErrors | string[] | N | 불러오지 못한 부분의 필드 이름. 정상이면 빈 배열 `초안` |
 | items[].articleUrl | string | N | 원문 주소 |
+| items[].overridden | boolean | N | 담당자가 단계를 직접 정했으면 true(4.36, 4.37) |
 | items[].duplicates[] | object[] | N | 같은 묶음의 다른 기사 `{signalId, title, publisher, publishedAt}`. 최근 발행 순. 없으면 빈 배열 |
 | page.page / size / totalItems / totalPages | number | N | 페이지 정보(3.1절). `totalItems`는 요청한 `tier` 탭의 건수 |
 
@@ -654,7 +655,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 **비즈니스 규칙**
 
-1. `loweredReason`이 `irrelevant`이거나 `held`(담당자 보류, 4.36)인 기사만 대상이다 `초안`. 이미 발주됨·사후 기사는 사실 근거가 있으므로 되돌릴 수 없다. `held`는 보류 기록을 지우고 5.1절대로 다시 판정한다.
+1. 담당자가 정한 단계(4.36, 4.37)가 있으면 그것을 지우고 5.1절대로 다시 판정한다. 없으면 `loweredReason=irrelevant`인 기사만 대상이다 `초안`. 이미 발주됨·사후 기사는 사실 근거가 있으므로 되돌릴 수 없다(지금 연락으로 올릴 수는 있다, 4.37).
 2. 되돌린 기사는 5.1절의 ① 무관 규칙만 건너뛰고 ②부터 다시 판정한다. 결과가 다시 `lowered`(이미 발주됨)일 수 있다.
 3. 누가 언제 되돌렸는지 기록한다.
 
@@ -2000,11 +2001,13 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 **비즈니스 규칙**
 
-1. 지금 `now`나 `watch`인 기사만 대상이다. 담당자가 지정된 기사도 보류할 수 있고 영업 건은 그대로 남는다 `초안`.
-2. 보류한 기사는 5.1절 규칙보다 먼저 `lowered`로 판정하고 `loweredReason`은 `held`, 이유는 "담당자 보류: 이름"이다.
-3. 묶음(4.5)의 한 기사를 보류하면 그 기사가 묶음의 카드가 되어 묶음 전체가 보류 탭으로 간다.
-4. 다시 올리기(4.9)로 되돌린다. 누가 언제 보류했는지 기록하고 사유는 받지 않는다 `초안`.
-5. 관리자 통계(4.25~4.27)는 규칙의 판정만 세므로 담당자 보류는 반영하지 않는다.
+1. 담당자가 정한 단계는 5.1절 규칙보다 먼저 본다. 기사마다 하나만 두고, 보류(이 API)와 올리기(4.37) 중 나중에 한 것이 남는다.
+2. 보류한 기사는 `tier`가 `lowered`, `loweredReason`이 `held`, 이유가 "담당자 보류: 이름"이다.
+3. 담당자가 지정된 기사도 옮길 수 있고 영업 건은 그대로 남는다 `초안`.
+4. 묶음(4.5)의 한 기사를 옮기면 그 기사가 묶음의 카드가 되어 묶음 전체가 그 탭으로 간다.
+5. 되돌리기(4.9)로 규칙의 판정으로 돌아간다. 누가 언제 옮겼는지 기록하고 사유는 받지 않는다 `초안`.
+6. 관리자 통계(4.25~4.27)는 규칙의 판정만 세므로 담당자가 정한 단계는 반영하지 않는다.
+7. 카드의 `overridden`이 true면 담당자가 정한 단계다.
 
 **응답** 200. 4.9와 같은 모양이다.
 
@@ -2013,7 +2016,36 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | HTTP | code | 상황 |
 |---|---|---|
 | 404 | `SIGNAL_NOT_FOUND` | 없는 기사 |
-| 409 | `SIGNAL_NOT_HOLDABLE` | 이미 보류 탭에 있는 기사 |
+| 409 | `SIGNAL_ALREADY_IN_TIER` | 이미 보류 탭에 있는 기사 |
+
+### 4.37 지금 연락으로 올리기 — `POST /signals/{signalId}/promote`
+
+**기본 정보**
+
+| 항목 | 값 |
+|---|---|
+| Method | POST |
+| URL | `/api/signals/{signalId}/promote` |
+| 권한 | 로그인 사용자 모두 `초안` |
+| 설명 | 지켜보기나 보류에 있는 기사를 담당자가 지금 연락으로 올린다 |
+| 관련 기능 | SIG-37 |
+
+**요청** 본문 없음.
+
+**비즈니스 규칙**
+
+1. 4.36의 규칙 1, 3~7과 같다.
+2. 올린 기사는 `tier`가 `now`, `loweredReason`이 null, 이유가 "담당자가 올림: 이름"이다.
+3. 이미 발주됨이나 사후 기사로 보류된 기사도 올릴 수 있다 `초안`. 판단은 사람이 한다.
+
+**응답** 200. 4.9와 같은 모양이다.
+
+**오류 응답**
+
+| HTTP | code | 상황 |
+|---|---|---|
+| 404 | `SIGNAL_NOT_FOUND` | 없는 기사 |
+| 409 | `SIGNAL_ALREADY_IN_TIER` | 이미 지금 연락에 있는 기사 |
 
 ### 4.34 기사 묶기 — `POST /signals/{signalId}/merge`
 
@@ -2208,6 +2240,7 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | POST | `/signals/{signalId}/restore` | 무관 되돌리기 |
 | PUT | `/signals/{signalId}/department` | 담당 부서 고쳐 적기 |
 | POST | `/signals/{signalId}/hold` | 담당자 보류 |
+| POST | `/signals/{signalId}/promote` | 지금 연락으로 올리기 |
 | POST | `/signals/{signalId}/merge` | 같은 사건 기사 묶기 |
 | POST | `/signals/{signalId}/split` | 묶음에서 기사 빼기 |
 | POST | `/signals/{signalId}/claim` | 담당 지정(영업 건 생성) |
@@ -2259,7 +2292,7 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | `VERSION_CONFLICT` | 409 | 읽은 뒤 다른 요청이 먼저 고친 영업 건·문의. `details.currentVersion`(2.4 동시 수정) |
 | `SIGNAL_DUPLICATE` | 409 | 이미 등록된 기사 주소. `details.signalId` |
 | `SIGNAL_NOT_RESTORABLE` | 409 | 무관으로 내려간 기사가 아님 |
-| `SIGNAL_NOT_HOLDABLE` | 409 | 이미 보류 탭에 있는 기사를 보류(4.36) |
+| `SIGNAL_ALREADY_IN_TIER` | 409 | 이미 그 탭에 있는 기사를 옮김(4.36, 4.37) |
 | `SIGNAL_ALREADY_CLUSTERED` | 409 | 이미 같은 묶음인 기사를 묶음(4.34) |
 | `SIGNAL_NOT_CLUSTERED` | 409 | 묶이지 않은 기사를 묶음에서 뺌(4.35) |
 | `ORGANIZATION_NOT_IDENTIFIED` | 409 | 기관을 찾지 못한 기사에 부서를 적음(4.10) `초안` |
@@ -2319,3 +2352,4 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | 2026-12-18 | 중복 기사 묶음 추가: 피드 카드 `duplicates`, 기사 묶기(4.34), 묶음에서 빼기(4.35), 자동 묶기 기준(초안) | 이주한 |
 | 2026-12-18 | 회원가입(4.2) 추가. 일반 계정만 만들고 관리자 계정은 스크립트 유지 | 이주한 |
 | 2026-12-18 | 탭 이름 "내려간 것"을 "보류"로 변경(API 값 `lowered`는 유지), 담당자 보류(4.36)와 `loweredReason` `held` 추가, 다시 올리기(4.9) 대상에 `held` 추가 | 이주한 |
+| 2026-12-18 | 지금 연락으로 올리기(4.37) 추가, 보류와 함께 "담당자가 정한 단계"로 통합, 카드에 `overridden` 추가, 오류 코드 `SIGNAL_NOT_HOLDABLE`을 `SIGNAL_ALREADY_IN_TIER`로 변경 | 이주한 |
