@@ -1,8 +1,8 @@
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer
-from pydantic.alias_generators import to_camel
+from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainSerializer
+from pydantic.alias_generators import to_camel, to_snake
 
 
 class CamelModel(BaseModel):
@@ -17,6 +17,14 @@ def _camel_value(value: StrEnum) -> str:
 
 
 CamelValue = PlainSerializer(_camel_value, return_type=str)
+
+
+def _snake_value(value: object) -> object:
+    """camelCase 요청 값을 enum 저장값으로"""
+    return to_snake(value) if isinstance(value, str) and not isinstance(value, StrEnum) else value
+
+
+SnakeInput = BeforeValidator(_snake_value)
 
 
 class UserRefOut(CamelModel):
