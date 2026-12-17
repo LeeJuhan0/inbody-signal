@@ -393,6 +393,8 @@ Table signal_evals {
   signal_id uuid [unique, ref: - signals.id, note: '환류된 원 기사 기존 건 비움']
   article_url varchar(1000) [not null, note: '기사 원문 주소']
   article_title varchar(300) [not null, note: '기사 제목']
+  publisher varchar(100) [note: '매체 출처 표시']
+  body text [note: '저장된 기사 본문 사례 상세에 보임']
   published_at date [not null, note: '기사 발행일']
   org_name varchar(100) [not null, note: '수요 기관 이름']
   facility_type varchar(30) [note: '시설 유형']
