@@ -136,6 +136,8 @@ class SignalEval(Base):
     signal_id: Mapped[UUID | None] = mapped_column(ForeignKey("signals.id"), unique=True)
     article_url: Mapped[str] = mapped_column(String(1000))
     article_title: Mapped[str] = mapped_column(String(300))
+    publisher: Mapped[str | None] = mapped_column(String(100))
+    body: Mapped[str | None] = mapped_column(Text)
     published_at: Mapped[date]
     org_name: Mapped[str] = mapped_column(String(100))
     facility_type: Mapped[str | None] = mapped_column(String(30))
