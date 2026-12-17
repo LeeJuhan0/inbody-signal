@@ -10,7 +10,7 @@
 
 | 그림 | 내용 |
 |---|---|
-| [클라우드 아키텍처](docs/images/cloud-architecture.png) | VPC, 서브넷, 보안그룹, EC2 와 람다의 배치 |
+| [클라우드 아키텍처](docs/images/cloud-architecture.png) | VPC, 서브넷, 보안그룹, EC2 와 람다의 배치 (그림은 적재를 EC2 로 옮기기 전 구성이다. 갱신 예정) |
 | [데이터 플로우](docs/images/data-flow.png) | 수집과 적재, 조달 대조와 피드, 영업 결과와 평가, 부하 테스트와 모니터링 |
 
 ## 폴더
