@@ -6,7 +6,7 @@ from app.auth import repository as auth_repository
 from app.auth.models import User
 from app.core import clock
 from app.core.config import get_settings
-from app.core.exceptions import ForbiddenError
+from app.core.exceptions import ForbiddenError, VersionConflictError
 from app.core.schemas import ListData, PageOut, UserRefOut
 from app.deals import repository, utils
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
@@ -120,6 +120,9 @@ async def update_deal(session: AsyncSession, user_id: UUID, deal_id: UUID, reque
     deal = await repository.get_deal_for_update(session, deal_id)
     if deal.owner_id != user_id:
         raise ForbiddenError()
+    if request.version != deal.version:
+        raise VersionConflictError(deal.version)
+    deal.version += 1
 
     if request.stage is not None and request.stage != deal.stage:
         if deal.stage == DealStage.CLOSED:
@@ -146,6 +149,9 @@ async def record_result(session: AsyncSession, user_id: UUID, deal_id: UUID, req
     deal = await repository.get_deal_for_update(session, deal_id)
     if deal.owner_id != user_id:
         raise ForbiddenError()
+    if request.version != deal.version:
+        raise VersionConflictError(deal.version)
+    deal.version += 1
     if request.purchase_route == PurchaseRoute.BID and request.bid_notice_no is None:
         raise BidNoticeNoRequiredError()
 
@@ -167,7 +173,12 @@ async def record_result(session: AsyncSession, user_id: UUID, deal_id: UUID, req
     )
     is_created, label = await _sync_signal_eval(session, deal.signal_id, request)
     return ResultRecordedOut(
-        deal_id=deal.id, stage=deal.stage, result=_result_out(result, True), eval_row_created=is_created, label=label
+        deal_id=deal.id,
+        stage=deal.stage,
+        result=_result_out(result, True),
+        eval_row_created=is_created,
+        label=label,
+        version=deal.version,
     )
 
 
@@ -240,6 +251,7 @@ def _deal_out(deal: Deal, signal: Signal, analysis: SignalAnalysis | None, viewe
         contact=contact if is_private_visible and has_contact else None,
         contact_visible=is_private_visible,
         result=_result_out(deal.result, is_private_visible),
+        version=deal.version,
         created_at=deal.created_at,
         updated_at=deal.updated_at,
     )
