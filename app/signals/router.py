@@ -1,12 +1,15 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 
 from app import deps
 from app.core.schemas import ApiResponse, ListData
 from app.signals import service
-from app.signals.enums import Tier
+from app.signals.enums import AnalysisStatus, Tier
 from app.signals.schemas import (
+    AnalysisOut,
+    SignalSubmitOut,
+    SignalSubmitRequest,
     CaseOut,
     SignalDetailOut,
     CommentOut,
@@ -32,6 +35,31 @@ async def list_feed(
 ) -> ApiResponse[FeedData]:
     """탭별 건수와 기사 카드 목록"""
     return ApiResponse(trace_id=trace_id, data=await service.list_feed(session, user_id, tier, facility_type, page, size))
+
+
+@router.post("/signals", response_model=ApiResponse[SignalSubmitOut], status_code=status.HTTP_202_ACCEPTED)
+async def submit_signal(
+    request: SignalSubmitRequest,
+    background_tasks: BackgroundTasks,
+    session: deps.DbSession,
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[SignalSubmitOut]:
+    """기사 주소 접수 뒤 분석 예약"""
+    signal_id, published_at_known = await service.submit_signal(session, user_id, request)
+    background_tasks.add_task(deps.analyze_signal, signal_id, published_at_known)
+    return ApiResponse(trace_id=trace_id, data=SignalSubmitOut(signal_id=signal_id, status=AnalysisStatus.ANALYZING))
+
+
+@router.get("/signals/{signal_id}/analysis", response_model=ApiResponse[AnalysisOut])
+async def get_analysis(
+    signal_id: UUID,
+    session: deps.DbSession,
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[AnalysisOut]:
+    """기사 넣기의 분석 진행 상태"""
+    return ApiResponse(trace_id=trace_id, data=await service.get_analysis(session, user_id, signal_id))
 
 
 @router.get("/signals/{signal_id}/comments", response_model=ApiResponse[ListData[CommentOut]])
