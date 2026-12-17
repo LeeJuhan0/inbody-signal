@@ -4,7 +4,7 @@ from fastapi import APIRouter, Cookie, Depends, Response, status
 
 from app import deps
 from app.auth import service, utils
-from app.auth.schemas import LoginRequest, MeOut, TokenOut
+from app.auth.schemas import LoginRequest, MeOut, SignupOut, SignupRequest, TokenOut
 from app.core.schemas import ApiResponse
 
 REFRESH_COOKIE_NAME = "refresh_token"
@@ -38,6 +38,14 @@ async def login(
     token, refresh_token = await service.login(session, request_body)
     _set_refresh_cookie(response, refresh_token)
     return ApiResponse(trace_id=trace_id, data=token)
+
+
+@router.post("/auth/signup", response_model=ApiResponse[SignupOut], status_code=status.HTTP_201_CREATED)
+async def signup(
+    request_body: SignupRequest, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
+) -> ApiResponse[SignupOut]:
+    """일반 계정 회원가입"""
+    return ApiResponse(trace_id=trace_id, data=await service.signup(session, request_body))
 
 
 @router.post("/auth/token/refresh", response_model=ApiResponse[TokenOut], dependencies=[Depends(deps.verify_origin)])

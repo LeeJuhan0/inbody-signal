@@ -1,10 +1,12 @@
 import { type FormEvent, useState } from "react";
-import { login } from "../api";
+import { api, login } from "../api";
 import { messageOf } from "../ui";
 
 export function Login({ onSignedIn }: { onSignedIn: () => void }) {
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [signingUp, setSigningUp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -13,7 +15,8 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await login(loginId, password);
+      if (signingUp) await api("POST", "/auth/signup", { loginId: loginId.trim(), name: name.trim(), password });
+      await login(loginId.trim(), password);
       onSignedIn();
     } catch (reason) {
       setError(messageOf(reason));
@@ -35,12 +38,26 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
           <span>아이디</span>
           <input className="input" value={loginId} onChange={(event) => setLoginId(event.target.value)} autoComplete="username" required autoFocus />
         </label>
+        {signingUp && (
+          <label className="field">
+            <span>이름</span>
+            <input className="input" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" required maxLength={50} />
+          </label>
+        )}
         <label className="field">
-          <span>비밀번호</span>
-          <input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required />
+          <span>비밀번호{signingUp && " (8자 이상)"}</span>
+          <input
+            className="input"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete={signingUp ? "new-password" : "current-password"}
+            minLength={signingUp ? 8 : undefined}
+            required
+          />
         </label>
         <button className="btn primary" disabled={busy}>
-          {busy ? "확인하는 중" : "로그인"}
+          {busy ? "확인하는 중" : signingUp ? "가입하고 시작하기" : "로그인"}
         </button>
         {error && (
           <p className="error" role="alert">
@@ -48,9 +65,17 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
           </p>
         )}
         <p className="caption" style={{ textAlign: "center", borderTop: "1px solid var(--border)", paddingTop: 20, marginTop: 8 }}>
-          발급받은 계정으로 로그인합니다.
-          <br />
-          계정이 없으면 운영자에게 문의해 주세요.
+          {signingUp ? "이미 계정이 있나요?" : "계정이 없나요?"}{" "}
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setSigningUp(!signingUp);
+              setError(null);
+            }}
+          >
+            {signingUp ? "로그인" : "회원가입"}
+          </button>
         </p>
       </form>
     </div>
