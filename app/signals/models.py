@@ -15,7 +15,7 @@ from app.core.orm import Base, enum_type
 from app.deals.enums import PurchaseRoute
 from app.deals.models import Deal
 from app.signals import utils
-from app.signals.enums import AnalysisStatus, EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
+from app.signals.enums import AnalysisStatus, ClusterAction, EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
 
 EMBEDDING_DIMENSIONS = 1024
 
@@ -147,6 +147,18 @@ class SignalOverride(Base):
     tier: Mapped[Tier] = mapped_column(enum_type(Tier, "tier"))
 
     set_by: Mapped[User] = relationship(lazy="raise")
+
+
+class SignalClusterEdit(Base):
+    """기사가 묶이거나 빠진 기록 한 건"""
+
+    __tablename__ = "signal_cluster_edits"
+    __table_args__ = (Index("ix_signal_cluster_edits_created_at", "created_at"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=ids.new_id)
+    signal_id: Mapped[UUID] = mapped_column(ForeignKey("signals.id"))
+    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[ClusterAction] = mapped_column(enum_type(ClusterAction, "cluster_action"))
 
 
 class SignalEval(Base):
