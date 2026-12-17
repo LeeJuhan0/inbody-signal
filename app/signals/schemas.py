@@ -111,6 +111,7 @@ class SignalCardOut(CamelModel):
     my_marks: MarksOut
     article_url: str
     duplicates: list[DuplicateOut]
+    overridden: bool
 
 
 class FeedData(ListData[SignalCardOut]):
