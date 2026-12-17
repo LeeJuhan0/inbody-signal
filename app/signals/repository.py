@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy import Select, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
@@ -355,4 +355,41 @@ async def save_sim_eval(session: AsyncSession, values: dict[str, Any]) -> None:
     """참고 사례 검색 평가 실행 한 번 저장"""
     session.add(SimEval(**values))
     await session.flush()
+    return None
+
+
+async def list_duplicate_candidates(
+    session: AsyncSession, signal_id: UUID, published_from: date, published_to: date
+) -> dict[UUID, list[list[float]]]:
+    """발행일이 가까운 분석 끝난 다른 기사의 청크 임베딩"""
+    statement = (
+        select(SignalChunk.signal_id, SignalChunk.embedding)
+        .join(Signal, Signal.id == SignalChunk.signal_id)
+        .where(
+            Signal.id != signal_id,
+            Signal.analysis_status == AnalysisStatus.DONE,
+            Signal.published_at.between(published_from, published_to),
+            SignalChunk.embedding.is_not(None),
+            SignalChunk.slot.in_(utils.CHUNK_SLOTS),
+        )
+    )
+    embeddings: dict[UUID, list[list[float]]] = {}
+    for other_id, embedding in await session.execute(statement):
+        embeddings.setdefault(other_id, []).append(list(embedding))
+    return embeddings
+
+
+async def list_cluster_members(session: AsyncSession, cluster_ids: list[UUID]) -> list[Signal]:
+    """묶음들에 든 분석 끝난 기사를 최근 발행 순으로"""
+    statement = (
+        select(Signal)
+        .where(Signal.cluster_id.in_(cluster_ids), Signal.analysis_status == AnalysisStatus.DONE)
+        .order_by(Signal.published_at.desc(), Signal.id.desc())
+    )
+    return list(await session.scalars(statement))
+
+
+async def move_cluster(session: AsyncSession, cluster_id: UUID, target_cluster_id: UUID) -> None:
+    """한 묶음의 기사를 모두 다른 묶음으로 옮김"""
+    await session.execute(update(Signal).where(Signal.cluster_id == cluster_id).values(cluster_id=target_cluster_id))
     return None
