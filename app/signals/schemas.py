@@ -1,12 +1,12 @@
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import StringConstraints
+from pydantic import StringConstraints, model_validator
 
 from app.bids.enums import ProcurementStatus
 from app.core.schemas import CamelModel, CamelValue, ListData, UserRefOut
-from app.signals.enums import CaseOutcome, LoweredReason, Tier, TopicType, WatchPointType, WinnerType
+from app.signals.enums import AnalysisStatus, CaseOutcome, LoweredReason, Tier, TopicType, WatchPointType, WinnerType
 
 
 class TierCountsOut(CamelModel):
@@ -198,3 +198,41 @@ class CaseOut(CamelModel):
     highlights: list[HighlightOut]
     result: CaseResultOut | None
     notes: list[str]
+
+
+class SignalSubmitRequest(CamelModel):
+    """기사 넣기 요청, 주소와 선택 입력"""
+
+    url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000, pattern=r"^https?://\S+$")]
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)] | None = None
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50000)] | None = None
+
+    @model_validator(mode="after")
+    def _check_direct_input(self) -> Self:
+        """제목과 본문이 함께 왔는지 확인"""
+        if (self.title is None) != (self.body is None):
+            raise ValueError("title 과 body 는 함께 보내야 합니다")
+        return self
+
+
+class SignalSubmitOut(CamelModel):
+    """접수된 기사와 분석 상태"""
+
+    signal_id: UUID
+    status: AnalysisStatus
+
+
+class AnalysisErrorOut(CamelModel):
+    """분석 실패 사유"""
+
+    code: Literal["ANALYSIS_FAILED"] = "ANALYSIS_FAILED"
+    message: str = "분석에 실패했습니다. 다시 시도해 주세요."
+
+
+class AnalysisOut(CamelModel):
+    """기사 넣기의 진행 상태와 끝난 카드"""
+
+    signal_id: UUID
+    status: AnalysisStatus
+    signal: SignalDetailOut | None
+    error: AnalysisErrorOut | None
