@@ -68,6 +68,7 @@ class DealOut(CamelModel):
     contact: ContactOut | None
     contact_visible: bool
     result: DealResultOut | None
+    version: int
     created_at: datetime
     updated_at: datetime
 
@@ -104,6 +105,7 @@ class ContactRequest(CamelModel):
 class DealUpdateRequest(CamelModel):
     """영업 건 수정 요청, 보낸 키만 반영"""
 
+    version: Annotated[int, Field(ge=1)]
     target_product: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
     stage: Annotated[DealStage | None, SnakeInput] = None
     meeting: MeetingRequest | None = None
@@ -121,6 +123,7 @@ class DealUpdateRequest(CamelModel):
 class ResultRequest(CamelModel):
     """영업 결과 기록 요청"""
 
+    version: Annotated[int, Field(ge=1)]
     inbody_won: bool
     org_purchased: OrgPurchased
     purchase_route: Annotated[PurchaseRoute, SnakeInput]
@@ -151,6 +154,7 @@ class ResultRecordedOut(CamelModel):
     result: DealResultOut
     eval_row_created: bool
     label: EvalLabel | None
+    version: int
 
 
 class ProfileStatsOut(CamelModel):
