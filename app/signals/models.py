@@ -48,15 +48,17 @@ class Signal(Base):
 
     analysis: Mapped["SignalAnalysis | None"] = relationship(lazy="raise")
     restore: Mapped["SignalRestore | None"] = relationship(lazy="raise")
-    hold: Mapped["SignalHold | None"] = relationship(lazy="raise")
+    override: Mapped["SignalOverride | None"] = relationship(lazy="raise")
     procurement: Mapped[SignalProcurement | None] = relationship(lazy="raise")
     deal: Mapped[Deal | None] = relationship(lazy="raise")
 
     def judge_feed_tier(self, today: date, now_window_months: int) -> TierJudgment:
-        """담당자 보류를 먼저 본 피드 단계 판정"""
-        if self.hold is not None:
-            return TierJudgment(Tier.LOWERED, LoweredReason.HELD, f"담당자 보류: {self.hold.held_by.name}")
-        return self.judge_tier(today, now_window_months)
+        """담당자가 정한 단계를 먼저 본 피드 판정"""
+        if self.override is None:
+            return self.judge_tier(today, now_window_months)
+        if self.override.tier == Tier.LOWERED:
+            return TierJudgment(Tier.LOWERED, LoweredReason.HELD, f"담당자 보류: {self.override.set_by.name}")
+        return TierJudgment(self.override.tier, None, f"담당자가 올림: {self.override.set_by.name}")
 
     def judge_tier(self, today: date, now_window_months: int) -> TierJudgment:
         """오늘 기준 단계와 사유 문구 판정"""
@@ -135,15 +137,16 @@ class SignalRestore(Base):
     restored_by_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
 
 
-class SignalHold(Base):
-    """담당자가 기사를 보류로 내린 기록"""
+class SignalOverride(Base):
+    """담당자가 규칙 대신 직접 정한 기사 단계"""
 
-    __tablename__ = "signal_holds"
+    __tablename__ = "signal_overrides"
 
     signal_id: Mapped[UUID] = mapped_column(ForeignKey("signals.id"), primary_key=True)
-    held_by_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    set_by_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    tier: Mapped[Tier] = mapped_column(enum_type(Tier, "tier"))
 
-    held_by: Mapped[User] = relationship(lazy="raise")
+    set_by: Mapped[User] = relationship(lazy="raise")
 
 
 class SignalEval(Base):
