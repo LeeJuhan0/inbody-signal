@@ -6,10 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.clients import postgres
 from app.core import ids
 from app.signals.enums import TopicType
 from app.signals.models import SignalRestore
+from tests import database
 
 
 def _url(signal_id: UUID) -> str:
@@ -50,7 +50,7 @@ def test_누가_되돌렸는지_기록한다(client: TestClient, auth_headers: d
 
     client.post(_url(signal_id), headers=auth_headers)
 
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         restore = session.scalars(select(SignalRestore)).one()
     assert (restore.signal_id, restore.restored_by_id) == (signal_id, me)
     assert restore.created_at is not None
@@ -82,7 +82,7 @@ def test_무관으로_내려간_기사가_아니면_409이고_기록하지_않�
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "SIGNAL_NOT_RESTORABLE"
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         assert list(session.scalars(select(SignalRestore))) == []
 
 

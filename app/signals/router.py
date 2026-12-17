@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api", tags=["signals"])
 
 
 @router.get("/signals", response_model=ApiResponse[FeedData])
-def list_feed(
+async def list_feed(
     session: deps.DbSession,
     tier: Tier = Tier.NOW,
     facility_type: str | None = Query(default=None, alias="facilityType", min_length=1, max_length=30),
@@ -31,11 +31,11 @@ def list_feed(
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[FeedData]:
     """탭별 건수와 기사 카드 목록"""
-    return ApiResponse(trace_id=trace_id, data=service.list_feed(session, user_id, tier, facility_type, page, size))
+    return ApiResponse(trace_id=trace_id, data=await service.list_feed(session, user_id, tier, facility_type, page, size))
 
 
 @router.get("/signals/{signal_id}/comments", response_model=ApiResponse[ListData[CommentOut]])
-def list_comments(
+async def list_comments(
     signal_id: UUID,
     session: deps.DbSession,
     page: int = Query(default=1, ge=1),
@@ -44,13 +44,13 @@ def list_comments(
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[ListData[CommentOut]]:
     """기사의 댓글 목록"""
-    return ApiResponse(trace_id=trace_id, data=service.list_comments(session, user_id, signal_id, page, size))
+    return ApiResponse(trace_id=trace_id, data=await service.list_comments(session, user_id, signal_id, page, size))
 
 
 @router.post(
     "/signals/{signal_id}/comments", response_model=ApiResponse[CommentOut], status_code=status.HTTP_201_CREATED
 )
-def create_comment(
+async def create_comment(
     signal_id: UUID,
     request_body: CommentRequest,
     session: deps.DbSession,
@@ -58,31 +58,31 @@ def create_comment(
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[CommentOut]:
     """로그인 사용자의 댓글 등록"""
-    return ApiResponse(trace_id=trace_id, data=service.create_comment(session, user_id, signal_id, request_body))
+    return ApiResponse(trace_id=trace_id, data=await service.create_comment(session, user_id, signal_id, request_body))
 
 
 @router.delete("/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_comment(
+async def delete_comment(
     comment_id: UUID, session: deps.DbSession, user_id: UUID = Depends(deps.get_current_user_id)
 ) -> None:
     """본인 댓글 삭제"""
-    service.delete_comment(session, user_id, comment_id)
+    await service.delete_comment(session, user_id, comment_id)
     return None
 
 
 @router.post("/signals/{signal_id}/restore", response_model=ApiResponse[RestoreOut])
-def restore_signal(
+async def restore_signal(
     signal_id: UUID,
     session: deps.DbSession,
     user_id: UUID = Depends(deps.get_current_user_id),
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[RestoreOut]:
     """무관으로 내려간 기사 되돌리기"""
-    return ApiResponse(trace_id=trace_id, data=service.restore_signal(session, user_id, signal_id))
+    return ApiResponse(trace_id=trace_id, data=await service.restore_signal(session, user_id, signal_id))
 
 
 @router.put("/signals/{signal_id}/department", response_model=ApiResponse[DepartmentUpdateOut])
-def update_department(
+async def update_department(
     signal_id: UUID,
     request_body: DepartmentRequest,
     session: deps.DbSession,
@@ -90,23 +90,23 @@ def update_department(
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[DepartmentUpdateOut]:
     """담당자가 확인한 부서 고쳐 적기"""
-    return ApiResponse(trace_id=trace_id, data=service.update_department(session, user_id, signal_id, request_body))
+    return ApiResponse(trace_id=trace_id, data=await service.update_department(session, user_id, signal_id, request_body))
 
 
 @router.get("/signals/{signal_id}", response_model=ApiResponse[SignalDetailOut])
-def get_signal_detail(
+async def get_signal_detail(
     signal_id: UUID,
     session: deps.DbSession,
     user_id: UUID = Depends(deps.get_current_user_id),
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[SignalDetailOut]:
     """펼친 카드 한 장 조회"""
-    return ApiResponse(trace_id=trace_id, data=service.get_signal_detail(session, user_id, signal_id))
+    return ApiResponse(trace_id=trace_id, data=await service.get_signal_detail(session, user_id, signal_id))
 
 
 @router.get("/cases/{case_id}", response_model=ApiResponse[CaseOut], dependencies=[Depends(deps.get_current_user_id)])
-def get_case(
+async def get_case(
     case_id: UUID, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
 ) -> ApiResponse[CaseOut]:
     """참고 사례 한 건 조회"""
-    return ApiResponse(trace_id=trace_id, data=service.get_case(session, case_id))
+    return ApiResponse(trace_id=trace_id, data=await service.get_case(session, case_id))

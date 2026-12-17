@@ -8,6 +8,7 @@ from alembic.migration import MigrationContext
 
 from app.clients import postgres
 from app.core.orm import Base
+from tests import database
 
 _ALEMBIC = str(Path(sys.executable).parent / "alembic")
 
@@ -29,7 +30,7 @@ def test_마이그레이션과_엔티티_선언이_일치한다():
     for path in sorted(Path("app").glob("*/models.py")):
         importlib.import_module(f"app.{path.parent.name}.models")
 
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         differences = compare_metadata(MigrationContext.configure(session.connection()), Base.metadata)
 
     assert differences == []

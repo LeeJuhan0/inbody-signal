@@ -6,12 +6,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.auth import utils
-from app.clients import postgres
 from app.core import clock, ids
 from app.core.config import get_settings
 from app.deals.enums import DealStage
 from app.deals.models import Deal, DealStageHistory
 from app.signals.enums import Tier, TopicType
+from tests import database
 
 
 def _url(signal_id: UUID) -> str:
@@ -40,7 +40,7 @@ def test_맡으면_201이고_영업_건이_첫_단계로_생긴다(
     response = client.post(_url(signal_id), headers=auth_headers)
 
     data = response.json()["data"]
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         deal = session.scalars(select(Deal)).one()
         history = session.scalars(select(DealStageHistory)).one()
     assert response.status_code == 201
@@ -85,7 +85,7 @@ def test_이미_담당자가_있으면_409이고_그_담당자를_알린다(
         "message": "이미 담당자가 있는 기사입니다.",
         "details": {"owner": {"userId": str(me), "name": "홍길동"}},
     }
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         assert len(list(session.scalars(select(Deal)))) == 1
 
 

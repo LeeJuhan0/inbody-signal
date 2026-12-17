@@ -4,13 +4,13 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from app.clients import postgres
 from app.deals.enums import DealStage, PurchaseRoute
 from app.deals.models import DealStageHistory
 from app.signals.enums import EvalLabel, LabelSource, Tier
 from app.signals.models import SignalChunk, SignalEval, SignalSimilarCase
 from tests.app.deals.test_claim_api import _headers_of, _user_id_of
 from tests.app.deals.test_deal_read_api import _deal_id_of
+from tests import database
 
 BOUGHT = {
     "inbodyWon": False,
@@ -24,13 +24,13 @@ NOT_BOUGHT = {"inbodyWon": False, "orgPurchased": "no", "purchaseRoute": "none"}
 
 def _evals() -> list[SignalEval]:
     """저장된 평가 데이터 행 전부"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         return list(session.scalars(select(SignalEval)))
 
 
 def _eval_chunk_slots(signal_eval_id: UUID) -> list[str]:
     """평가 행에 딸린 청크의 칸 이름"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         statement = select(SignalChunk.slot).where(SignalChunk.signal_eval_id == signal_eval_id)
         return sorted(session.scalars(statement))
 
@@ -55,7 +55,7 @@ def test_기관이_구매했으면_종결되고_양성_평가_행과_청크가_�
     assert (row.purchase_route, row.bid_notice_no) == (PurchaseRoute.BID, "R26BK01710909-000")
     assert (row.article_title, row.org_name, row.predicted_tier) == ("치유의 숲 조성", "예시시", Tier.NOW)
     assert _eval_chunk_slots(row.id) == ["budget", "open"]
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         stages = session.scalars(select(DealStageHistory.stage).where(DealStageHistory.deal_id == deal_id)).all()
         assert DealStage.CLOSED in stages
 
@@ -88,7 +88,7 @@ def test_다시_보내면_덮어쓰고_평가_행은_늘지_않는다(
     rows = _evals()
     assert len(rows) == 1
     assert (rows[0].purchase_route, rows[0].bid_notice_no) == (PurchaseRoute.PRIVATE_CONTRACT, None)
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         closed = select(func.count()).where(DealStageHistory.deal_id == deal_id, DealStageHistory.stage == "closed")
         assert session.scalar(closed) == 1
 
@@ -100,7 +100,7 @@ def test_구매함을_구매_안_함으로_고치면_평가_행과_청크와_참
     other_signal_id = make_signal()
     deal_id = _deal_id_of(signal_id)
     client.post(f"/api/deals/{deal_id}/result", json=BOUGHT, headers=auth_headers)
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.add(SignalSimilarCase(signal_id=other_signal_id, rank=1, signal_eval_id=_evals()[0].id))
 
     data = client.post(f"/api/deals/{deal_id}/result", json=NOT_BOUGHT, headers=auth_headers).json()["data"]
@@ -108,7 +108,7 @@ def test_구매함을_구매_안_함으로_고치면_평가_행과_청크와_참
     assert (data["evalRowCreated"], data["label"]) == (False, None)
     assert data["result"]["orgPurchased"] == "no"
     assert _evals() == []
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         assert session.scalar(select(func.count()).select_from(SignalSimilarCase)) == 0
         assert session.scalar(select(func.count()).where(SignalChunk.signal_eval_id.is_not(None))) == 0
         assert session.scalar(select(func.count()).where(SignalChunk.signal_id == signal_id)) == 1
@@ -120,7 +120,7 @@ def test_운영자가_나라장터로_확인한_평가_행은_담당자_결과�
     signal_id = make_signal(owner_id=_user_id_of(auth_headers))
     deal_id = _deal_id_of(signal_id)
     client.post(f"/api/deals/{deal_id}/result", json=BOUGHT, headers=auth_headers)
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.scalars(select(SignalEval)).one().label_source = LabelSource.G2B_VERIFIED
 
     data = client.post(f"/api/deals/{deal_id}/result", json=NOT_BOUGHT, headers=auth_headers).json()["data"]

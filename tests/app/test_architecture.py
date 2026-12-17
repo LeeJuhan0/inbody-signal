@@ -24,7 +24,7 @@ _FORBIDDEN_LAYERS = {
 _NO_CLIENTS = {"router", "schemas", "utils", "models", "enums", "exceptions"}
 _NO_SQLALCHEMY = {"router", "schemas", "utils", "enums", "exceptions"}
 _FUNCTION_ONLY = {"router", "service", "repository", "utils"}
-_SYNC_ONLY = {"router", "service", "repository"}
+_SESSION_IO = {"execute", "scalars", "scalar", "get", "flush", "delete", "refresh", "merge"}
 _CLOCK_CALLS = {"now", "utcnow", "today"}
 _SCHEMA_SUFFIXES = ("Request", "Out", "Data")
 _HANGUL = re.compile(r"[가-힣]")
@@ -167,9 +167,15 @@ def _third_party(module: _Module) -> list[str]:
 def _forbidden_calls(module: _Module) -> list[str]:
     """현재 시각 조회와 커밋 호출 위반"""
     found = []
+    awaited = {id(node.value) for node in ast.walk(module.tree) if isinstance(node, ast.Await)}
     for node in ast.walk(module.tree):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
+        receiver = node.func.value.id if isinstance(node.func.value, ast.Name) else None
+        if receiver == "session" and node.func.attr in _SESSION_IO and id(node) not in awaited:
+            found.append(f"{module.name}:{node.lineno} session.{node.func.attr} 는 await 로 부른다")
+        if (receiver, node.func.attr) == ("time", "sleep"):
+            found.append(f"{module.name}:{node.lineno} time.sleep 은 이벤트 루프를 막는다")
         if node.func.attr in _CLOCK_CALLS and module.name != "app/core/clock.py":
             found.append(f"{module.name}:{node.lineno} 현재 시각은 core/clock.py 의 now_utc 로만 읽는다")
         if node.func.attr == "commit" and module.name != "app/clients/postgres.py":
@@ -181,8 +187,8 @@ def _definitions(module: _Module) -> list[str]:
     """함수와 클래스를 두는 위치 위반"""
     found = []
     for function in _functions(module):
-        if isinstance(function, ast.AsyncFunctionDef) and module.layer in _SYNC_ONLY:
-            found.append(f"{module.name}:{function.lineno} {module.layer} 에 async def")
+        if module.layer == "router" and function.decorator_list and not isinstance(function, ast.AsyncFunctionDef):
+            found.append(f"{module.name}:{function.lineno} router 의 엔드포인트는 async def")
     for node in _classes(module):
         if module.layer in _FUNCTION_ONLY and not node.name.startswith("_"):
             found.append(f"{module.name}:{node.lineno} {module.layer} 에 공개 클래스 {node.name}")
@@ -292,7 +298,9 @@ _BAD_SAMPLES = [
     (_forbidden_calls, "app/signals/utils.py", "from datetime import datetime\nx = datetime.now()\n"),
     (_forbidden_calls, "app/signals/models.py", "from datetime import date\nx = date.today()\n"),
     (_forbidden_calls, "app/signals/repository.py", "def f(session: object) -> None:\n    session.commit()\n"),
-    (_definitions, "app/signals/router.py", "async def get() -> None:\n    return None\n"),
+    (_forbidden_calls, "app/signals/repository.py", "def f(session: object) -> None:\n    session.execute(1)\n"),
+    (_forbidden_calls, "app/signals/service.py", "import time\nasync def f() -> None:\n    time.sleep(1)\n"),
+    (_definitions, "app/signals/router.py", "@router.get('/x')\ndef get() -> None:\n    return None\n"),
     (_definitions, "app/signals/service.py", "class SignalService:\n    pass\n"),
     (_naming, "app/signals/schemas.py", "class SignalDto(CamelModel):\n    pass\n"),
     (_naming, "app/signals/schemas.py", "class SignalOut(BaseModel):\n    pass\n"),

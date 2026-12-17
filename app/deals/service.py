@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import repository as auth_repository
 from app.auth.models import User
@@ -38,16 +38,16 @@ from app.signals.enums import EvalLabel, LabelSource
 from app.signals.models import Signal, SignalAnalysis, SignalEval
 
 
-def claim_signal(session: Session, user_id: UUID, signal_id: UUID) -> ClaimOut:
+async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> ClaimOut:
     """기사를 로그인 사용자의 담당으로 지정"""
-    signal = signals_repository.get_signal_for_update(session, signal_id)
+    signal = await signals_repository.get_signal_for_update(session, signal_id)
     if signal.deal is not None:
         raise SignalAlreadyClaimedError(signal.deal.owner_id, signal.deal.owner.name)
 
-    owner = auth_repository.get_user(session, user_id)
+    owner = await auth_repository.get_user(session, user_id)
     today = clock.today_kst()
     before = signal.judge_tier(today, get_settings().now_window_months)
-    signal.deal = repository.save_deal(session, signal.id, owner, clock.now_utc(), before.tier, before.lowered_reason)
+    signal.deal = await repository.save_deal(session, signal.id, owner, clock.now_utc(), before.tier, before.lowered_reason)
     judgment = signal.judge_tier(today, get_settings().now_window_months)
     return ClaimOut(
         deal_id=signal.deal.id,
@@ -59,8 +59,8 @@ def claim_signal(session: Session, user_id: UUID, signal_id: UUID) -> ClaimOut:
     )
 
 
-def list_deals(
-    session: Session,
+async def list_deals(
+    session: AsyncSession,
     user_id: UUID,
     only_mine: bool,
     stage: DealStage | None,
@@ -69,10 +69,10 @@ def list_deals(
     size: int,
 ) -> ListData[DealOut]:
     """팀 전체 또는 내 영업 건 한 페이지"""
-    viewer = auth_repository.get_user(session, user_id)
+    viewer = await auth_repository.get_user(session, user_id)
     owner_id = viewer.id if only_mine else None
-    rows = repository.list_deals(session, owner_id, stage, is_closed, (page - 1) * size, size)
-    total_items = repository.count_deals(session, owner_id, stage, is_closed)
+    rows = await repository.list_deals(session, owner_id, stage, is_closed, (page - 1) * size, size)
+    total_items = await repository.count_deals(session, owner_id, stage, is_closed)
     return ListData(
         items=[_deal_out(deal, signal, analysis, viewer) for deal, signal, analysis in rows],
         page=PageOut(
@@ -81,24 +81,24 @@ def list_deals(
     )
 
 
-def get_deal(session: Session, user_id: UUID, deal_id: UUID) -> DealOut:
+async def get_deal(session: AsyncSession, user_id: UUID, deal_id: UUID) -> DealOut:
     """영업 건 한 건"""
-    viewer = auth_repository.get_user(session, user_id)
-    deal, signal, analysis = repository.get_deal_row(session, deal_id)
+    viewer = await auth_repository.get_user(session, user_id)
+    deal, signal, analysis = await repository.get_deal_row(session, deal_id)
     return _deal_out(deal, signal, analysis, viewer)
 
 
-def get_profile(session: Session, user_id: UUID, page: int, size: int) -> ProfileData:
+async def get_profile(session: AsyncSession, user_id: UUID, page: int, size: int) -> ProfileData:
     """담당자의 건수 요약과 담당 기사 한 페이지"""
-    user = auth_repository.get_user(session, user_id)
-    total = repository.count_deals(session, user.id, None, None)
-    rows = repository.list_deals(session, user.id, None, None, (page - 1) * size, size)
+    user = await auth_repository.get_user(session, user_id)
+    total = await repository.count_deals(session, user.id, None, None)
+    rows = await repository.list_deals(session, user.id, None, None, (page - 1) * size, size)
     return ProfileData(
         user=UserRefOut(user_id=user.id, name=user.name),
         stats=ProfileStatsOut(
             total=total,
-            in_progress=repository.count_deals(session, user.id, None, False),
-            won=repository.count_won_deals(session, user.id),
+            in_progress=await repository.count_deals(session, user.id, None, False),
+            won=await repository.count_won_deals(session, user.id),
         ),
         items=[
             ProfileDealOut(
@@ -115,9 +115,9 @@ def get_profile(session: Session, user_id: UUID, page: int, size: int) -> Profil
     )
 
 
-def update_deal(session: Session, user_id: UUID, deal_id: UUID, request: DealUpdateRequest) -> DealOut:
+async def update_deal(session: AsyncSession, user_id: UUID, deal_id: UUID, request: DealUpdateRequest) -> DealOut:
     """담당자 본인이 보낸 키만 고치기"""
-    deal = repository.get_deal_for_update(session, deal_id)
+    deal = await repository.get_deal_for_update(session, deal_id)
     if deal.owner_id != user_id:
         raise ForbiddenError()
 
@@ -137,13 +137,13 @@ def update_deal(session: Session, user_id: UUID, deal_id: UUID, request: DealUpd
         if request.contact is not None and deal.meeting_at is None:
             raise ContactRequiresMeetingError()
         _set_contact(deal, request.contact)
-    session.flush()
-    return get_deal(session, user_id, deal_id)
+    await session.flush()
+    return await get_deal(session, user_id, deal_id)
 
 
-def record_result(session: Session, user_id: UUID, deal_id: UUID, request: ResultRequest) -> ResultRecordedOut:
+async def record_result(session: AsyncSession, user_id: UUID, deal_id: UUID, request: ResultRequest) -> ResultRecordedOut:
     """결과를 기록해 종결하고 평가 데이터로 환류"""
-    deal = repository.get_deal_for_update(session, deal_id)
+    deal = await repository.get_deal_for_update(session, deal_id)
     if deal.owner_id != user_id:
         raise ForbiddenError()
     if request.purchase_route == PurchaseRoute.BID and request.bid_notice_no is None:
@@ -154,7 +154,7 @@ def record_result(session: Session, user_id: UUID, deal_id: UUID, request: Resul
         deal.stage = DealStage.CLOSED
         deal.stage_changed_at = now
         repository.save_stage_history(session, deal, user_id)
-    result = repository.save_result(
+    result = await repository.save_result(
         session,
         deal.id,
         request.inbody_won,
@@ -165,28 +165,28 @@ def record_result(session: Session, user_id: UUID, deal_id: UUID, request: Resul
         request.note or None,
         now,
     )
-    is_created, label = _sync_signal_eval(session, deal.signal_id, request)
+    is_created, label = await _sync_signal_eval(session, deal.signal_id, request)
     return ResultRecordedOut(
         deal_id=deal.id, stage=deal.stage, result=_result_out(result, True), eval_row_created=is_created, label=label
     )
 
 
-def _sync_signal_eval(session: Session, signal_id: UUID, request: ResultRequest) -> tuple[bool, EvalLabel | None]:
+async def _sync_signal_eval(session: AsyncSession, signal_id: UUID, request: ResultRequest) -> tuple[bool, EvalLabel | None]:
     """구매 여부에 맞춰 평가 행을 넣거나 고치거나 지우기"""
-    signal_eval = signals_repository.get_signal_eval(session, signal_id)
+    signal_eval = await signals_repository.get_signal_eval(session, signal_id)
     if signal_eval is not None and signal_eval.label_source != LabelSource.DEAL_RESULT:
         return False, signal_eval.label
     if request.org_purchased != OrgPurchased.YES:
         if signal_eval is not None:
-            signals_repository.delete_signal_eval(session, signal_eval)
+            await signals_repository.delete_signal_eval(session, signal_eval)
         return False, None
     if signal_eval is not None:
         signal_eval.purchase_route = request.purchase_route
         signal_eval.bid_notice_no = request.bid_notice_no
         return False, signal_eval.label
 
-    signal = signals_repository.get_signal_for_update(session, signal_id)
-    signals_repository.save_signal_eval(session, _positive_eval(signal, request))
+    signal = await signals_repository.get_signal_for_update(session, signal_id)
+    await signals_repository.save_signal_eval(session, _positive_eval(signal, request))
     return True, EvalLabel.POSITIVE
 
 

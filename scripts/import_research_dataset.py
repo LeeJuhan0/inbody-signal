@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 import json
 import sqlite3
 import sys
@@ -12,7 +13,7 @@ from app.signals import service as signals_service
 _DATA_DIR = Path(__file__).resolve().parent.parent / "research" / "data"
 
 
-def main() -> None:
+async def main() -> None:
     """연구용 평가 데이터와 입찰공고를 DB로 옮기는 진입점"""
     parser = argparse.ArgumentParser(description="research/data 의 평가 데이터 79건과 입찰공고를 DB 로 옮긴다.")
     parser.add_argument("--schema", type=Path, default=_DATA_DIR / "schema.sql")
@@ -27,9 +28,9 @@ def main() -> None:
         chunks[chunk["signal_eval_id"]].append((chunk["slot"], chunk["text"]))
     embeddings = json.loads(arguments.embeddings.read_text(encoding="utf-8")) if arguments.embeddings.exists() else {}
 
-    with postgres.transaction() as session:
-        notice_count = bids_service.import_research_notices(session, source.execute("SELECT * FROM bid_notice").fetchall())
-        eval_count = signals_service.import_research_evals(
+    async with postgres.transaction() as session:
+        notice_count = await bids_service.import_research_notices(session, source.execute("SELECT * FROM bid_notice").fetchall())
+        eval_count = await signals_service.import_research_evals(
             session, source.execute("SELECT * FROM signal_eval").fetchall(), chunks, embeddings
         )
     sys.stdout.write(f"입찰공고 {notice_count}건, 평가 데이터 {eval_count}건을 옮겼습니다.\n")
@@ -37,4 +38,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

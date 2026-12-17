@@ -4,9 +4,9 @@ from sqlalchemy import func, select
 
 from app import deps
 from app.auth.models import User
-from app.clients import postgres
 from app.core import handlers
 from app.core.exceptions import DomainError
+from tests import database
 
 
 def _app() -> FastAPI:
@@ -15,10 +15,10 @@ def _app() -> FastAPI:
     handlers.register(app)
 
     @app.post("/users")
-    def _create(session: deps.DbSession, fail: bool = False) -> dict[str, int]:
+    async def _create(session: deps.DbSession, fail: bool = False) -> dict[str, int]:
         """사용자 저장 뒤 요청에 따라 실패"""
         session.add(User(name="홍길동"))
-        session.flush()
+        await session.flush()
         if fail:
             raise DomainError(status_code=409, code="CONFLICT", message="충돌")
         return {"visibleToOthers": _user_count()}
@@ -28,7 +28,7 @@ def _app() -> FastAPI:
 
 def _user_count() -> int:
     """다른 트랜잭션에서 본 사용자 수"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         return session.scalar(select(func.count()).select_from(User)) or 0
 
 

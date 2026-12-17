@@ -2,15 +2,15 @@ from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bids import repository
 from app.bids.models import BidNotice
 
 
-def import_research_notices(session: Session, rows: list[Mapping[str, Any]]) -> int:
+async def import_research_notices(session: AsyncSession, rows: list[Mapping[str, Any]]) -> int:
     """연구용 입찰공고에서 아직 없는 공고만 가져오기"""
-    known_nos = repository.list_notice_nos(session)
+    known_nos = await repository.list_notice_nos(session)
     notices = [
         BidNotice(
             bid_notice_no=row["bid_notice_no"],
@@ -25,5 +25,5 @@ def import_research_notices(session: Session, rows: list[Mapping[str, Any]]) -> 
         for row in rows
         if row["bid_notice_no"] not in known_nos
     ]
-    repository.save_notices(session, notices)
+    await repository.save_notices(session, notices)
     return len(notices)

@@ -4,7 +4,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import repository as auth_repository
 from app.bids import repository as bids_repository
@@ -45,11 +45,11 @@ from app.signals.schemas import (
 )
 
 
-def list_feed(session: Session, user_id: UUID, tier: Tier, facility_type: str | None, page: int, size: int) -> FeedData:
+async def list_feed(session: AsyncSession, user_id: UUID, tier: Tier, facility_type: str | None, page: int, size: int) -> FeedData:
     """탭별 건수와 요청한 탭의 카드 한 페이지"""
     today = clock.today_kst()
     now_window_months = get_settings().now_window_months
-    signals = repository.list_analyzed_signals(session, facility_type)
+    signals = await repository.list_analyzed_signals(session, facility_type)
     judged = [(signal, signal.judge_tier(today, now_window_months)) for signal in signals]
     counts = Counter(judgment.tier for _, judgment in judged)
     in_tab = sorted(
@@ -58,7 +58,7 @@ def list_feed(session: Session, user_id: UUID, tier: Tier, facility_type: str | 
     )
     on_page = in_tab[(page - 1) * size : page * size]
 
-    items = _cards(session, user_id, on_page, today)
+    items = await _cards(session, user_id, on_page, today)
     return FeedData(
         counts=TierCountsOut(now=counts[Tier.NOW], watch=counts[Tier.WATCH], lowered=counts[Tier.LOWERED]),
         items=items,
@@ -68,25 +68,25 @@ def list_feed(session: Session, user_id: UUID, tier: Tier, facility_type: str | 
     )
 
 
-def _cards(
-    session: Session, user_id: UUID, on_page: list[tuple[Signal, TierJudgment]], today: date
+async def _cards(
+    session: AsyncSession, user_id: UUID, on_page: list[tuple[Signal, TierJudgment]], today: date
 ) -> list[SignalCardOut]:
     """판정된 기사들의 카드, 딸린 값은 묶어서 조회"""
     signal_ids = [signal.id for signal, _ in on_page]
-    comment_counts = repository.count_comments(session, signal_ids)
-    marks = {mark.signal_id: mark for mark in repository.list_marks(session, user_id, signal_ids)}
-    chunk_texts = {(chunk.signal_id, chunk.slot): chunk.text for chunk in repository.list_chunks(session, signal_ids)}
+    comment_counts = await repository.count_comments(session, signal_ids)
+    marks = {mark.signal_id: mark for mark in await repository.list_marks(session, user_id, signal_ids)}
+    chunk_texts = {(chunk.signal_id, chunk.slot): chunk.text for chunk in await repository.list_chunks(session, signal_ids)}
     analyses = [signal.analysis for signal, _ in on_page if signal.analysis]
     organization_ids = [analysis.organization_id for analysis in analyses if analysis.organization_id]
-    departments = organizations_repository.list_departments(session, organization_ids)
+    departments = await organizations_repository.list_departments(session, organization_ids)
     facility_types = [analysis.facility_type for analysis in analyses if analysis.facility_type]
-    price_ranges = repository.list_price_ranges(session, facility_types)
+    price_ranges = await repository.list_price_ranges(session, facility_types)
     notice_nos = [
         signal.procurement.first_bid_notice_no
         for signal, _ in on_page
         if signal.procurement and signal.procurement.first_bid_notice_no
     ] + [department.source_bid_notice_no for department in departments if department.source_bid_notice_no]
-    notices = {notice.bid_notice_no: notice for notice in bids_repository.list_notices(session, notice_nos)}
+    notices = {notice.bid_notice_no: notice for notice in await bids_repository.list_notices(session, notice_nos)}
 
     return [
         SignalCardOut(
@@ -126,13 +126,13 @@ _EMPTY_CHUNK_NAMES = {
 }
 
 
-def get_signal_detail(session: Session, user_id: UUID, signal_id: UUID) -> SignalDetailOut:
+async def get_signal_detail(session: AsyncSession, user_id: UUID, signal_id: UUID) -> SignalDetailOut:
     """펼친 카드 한 장, 근거와 유심히 볼 부분과 참고 사례"""
     today = clock.today_kst()
-    signal = repository.get_analyzed_signal(session, signal_id)
+    signal = await repository.get_analyzed_signal(session, signal_id)
     judgment = signal.judge_tier(today, get_settings().now_window_months)
-    card = _cards(session, user_id, [(signal, judgment)], today)[0]
-    cases = repository.list_similar_cases(session, signal.id)
+    card = (await _cards(session, user_id, [(signal, judgment)], today))[0]
+    cases = await repository.list_similar_cases(session, signal.id)
     return SignalDetailOut(
         **dict(card),
         evidence_sentence=signal.analysis.evidence_sentence if signal.analysis else None,
@@ -170,11 +170,11 @@ def _watch_points(card: SignalCardOut, judgment: TierJudgment, cases: list[Signa
     return points
 
 
-def get_case(session: Session, case_id: UUID) -> CaseOut:
+async def get_case(session: AsyncSession, case_id: UUID) -> CaseOut:
     """참고 사례의 저장된 본문과 결과"""
-    signal_eval, signal, notice = repository.get_case(session, case_id)
+    signal_eval, signal, notice = await repository.get_case(session, case_id)
     body = signal_eval.body or (signal.body if signal else None)
-    slot_texts = {chunk.slot: chunk.text for chunk in repository.list_eval_chunks(session, signal_eval.id)}
+    slot_texts = {chunk.slot: chunk.text for chunk in await repository.list_eval_chunks(session, signal_eval.id)}
     days = utils.lead_days(signal_eval.published_at, signal_eval.notice_date)
     result = None
     if signal_eval.bid_notice_no is not None:
@@ -206,45 +206,45 @@ def get_case(session: Session, case_id: UUID) -> CaseOut:
 
 
 
-def list_comments(session: Session, user_id: UUID, signal_id: UUID, page: int, size: int) -> ListData[CommentOut]:
+async def list_comments(session: AsyncSession, user_id: UUID, signal_id: UUID, page: int, size: int) -> ListData[CommentOut]:
     """기사의 댓글 한 페이지"""
-    signal = repository.get_signal(session, signal_id)
-    comments = repository.list_comments(session, signal.id, (page - 1) * size, size)
-    total_items = repository.count_comments(session, [signal.id]).get(signal.id, 0)
+    signal = await repository.get_signal(session, signal_id)
+    comments = await repository.list_comments(session, signal.id, (page - 1) * size, size)
+    total_items = (await repository.count_comments(session, [signal.id])).get(signal.id, 0)
     return ListData(
         items=[_comment_out(comment, comment.author.name, user_id) for comment in comments],
         page=PageOut(page=page, size=size, total_items=total_items, total_pages=utils.total_pages(total_items, size)),
     )
 
 
-def create_comment(session: Session, user_id: UUID, signal_id: UUID, request: CommentRequest) -> CommentOut:
+async def create_comment(session: AsyncSession, user_id: UUID, signal_id: UUID, request: CommentRequest) -> CommentOut:
     """로그인 사용자의 댓글 등록"""
-    signal = repository.get_signal(session, signal_id)
-    author = auth_repository.get_user(session, user_id)
-    comment = repository.save_comment(session, signal.id, author.id, request.content)
+    signal = await repository.get_signal(session, signal_id)
+    author = await auth_repository.get_user(session, user_id)
+    comment = await repository.save_comment(session, signal.id, author.id, request.content)
     return _comment_out(comment, author.name, user_id)
 
 
-def delete_comment(session: Session, user_id: UUID, comment_id: UUID) -> None:
+async def delete_comment(session: AsyncSession, user_id: UUID, comment_id: UUID) -> None:
     """본인 댓글 삭제"""
-    comment = repository.get_comment(session, comment_id)
+    comment = await repository.get_comment(session, comment_id)
     if comment.author_id != user_id:
         raise ForbiddenError()
 
-    repository.delete_comment(session, comment)
+    await repository.delete_comment(session, comment)
     return None
 
 
 
-def restore_signal(session: Session, user_id: UUID, signal_id: UUID) -> RestoreOut:
+async def restore_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> RestoreOut:
     """무관으로 내려간 기사를 되돌려 다시 판정"""
     today = clock.today_kst()
     now_window_months = get_settings().now_window_months
-    signal = repository.get_signal_for_update(session, signal_id)
+    signal = await repository.get_signal_for_update(session, signal_id)
     if signal.judge_tier(today, now_window_months).lowered_reason != LoweredReason.IRRELEVANT:
         raise SignalNotRestorableError()
 
-    repository.save_restore(session, signal, user_id)
+    await repository.save_restore(session, signal, user_id)
     judgment = signal.judge_tier(today, now_window_months)
     return RestoreOut(
         signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
@@ -252,16 +252,16 @@ def restore_signal(session: Session, user_id: UUID, signal_id: UUID) -> RestoreO
 
 
 
-def update_department(
-    session: Session, user_id: UUID, signal_id: UUID, request: DepartmentRequest
+async def update_department(
+    session: AsyncSession, user_id: UUID, signal_id: UUID, request: DepartmentRequest
 ) -> DepartmentUpdateOut:
     """담당자가 확인한 부서를 기관과 시설 유형에 저장"""
-    signal = repository.get_signal_for_update(session, signal_id)
+    signal = await repository.get_signal_for_update(session, signal_id)
     if signal.analysis is None or signal.analysis.organization_id is None:
         raise OrganizationNotIdentifiedError()
 
     facility_type = signal.analysis.facility_type or organizations_utils.COMMON_FACILITY_TYPE
-    department = organizations_repository.save_user_department(
+    department = await organizations_repository.save_user_department(
         session, signal.analysis.organization_id, facility_type, request.name, request.phone, user_id
     )
     return DepartmentUpdateOut(signal_id=signal.id, department=_department_out(signal, [department], {}))
@@ -363,16 +363,16 @@ def _price_range_out(signal: Signal, price_ranges: dict[str, tuple[int, int, int
     return PriceRangeOut(min_krw=low, max_krw=high, case_count=count)
 
 
-def import_research_evals(
-    session: Session,
+async def import_research_evals(
+    session: AsyncSession,
     rows: list[Mapping[str, Any]],
     chunks: Mapping[int, list[tuple[str, str]]],
     embeddings: Mapping[str, list[float]],
 ) -> int:
     """연구용 평가 데이터에서 아직 없는 행만 가져오기"""
-    known_urls = repository.list_eval_urls(session)
+    known_urls = await repository.list_eval_urls(session)
     new_rows = [row for row in rows if row["article_url"] not in known_urls]
     for row in new_rows:
         row_chunks = [(slot, text, embeddings.get(text)) for slot, text in chunks.get(row["id"], [])]
-        repository.save_imported_eval(session, utils.research_eval_values(row), row_chunks)
+        await repository.save_imported_eval(session, utils.research_eval_values(row), row_chunks)
     return len(new_rows)

@@ -5,12 +5,12 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 
 from app.bids.models import BidNotice
-from app.clients import postgres
 from app.core import ids
 from app.organizations.enums import DepartmentSource
 from app.organizations.models import Organization, OrganizationDepartment
 from app.signals.enums import EvalLabel
 from app.signals.models import SignalEval
+from tests import database
 
 _URL = "/api/signals"
 _NOTICE_NO = "R25BK00000001"
@@ -19,7 +19,7 @@ _NOTICE_NO = "R25BK00000001"
 def _organization() -> UUID:
     """기관 하나와 근거 공고 하나 저장"""
     organization_id = ids.new_id()
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.add(Organization(id=organization_id, name="예시시"))
         session.add(
             BidNotice(
@@ -35,7 +35,7 @@ def _organization() -> UUID:
 def _department(organization_id: UUID, source: DepartmentSource, name: str, facility_type: str = "") -> None:
     """기관의 담당 부서 한 줄 저장"""
     is_past = source == DepartmentSource.PAST_NOTICE
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.add(
             OrganizationDepartment(
                 organization_id=organization_id,
@@ -51,7 +51,7 @@ def _department(organization_id: UUID, source: DepartmentSource, name: str, faci
 def _past_case(facility_type: str, budget_krw: int | None) -> None:
     """공고 예산이 있는 과거 사례 한 건 저장"""
     notice_no = f"R24BK{ids.new_id().hex[-8:]}"
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.add(BidNotice(bid_notice_no=notice_no, notice_date=date(2024, 6, 1), title="구매", budget_krw=budget_krw))
         session.add(
             SignalEval(

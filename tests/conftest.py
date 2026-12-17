@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.clients import postgres
 from app.core.config import get_settings
 from app.core.orm import Base
+from tests import database
 
 _DEFAULT_TEST_DATABASE_URL = "postgresql+psycopg://signal:signal@localhost:5434/signal_test"
 
@@ -33,10 +34,11 @@ def _use_test_database() -> Iterator[None]:
     os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", _DEFAULT_TEST_DATABASE_URL)
     os.environ["JWT_PRIVATE_KEY"], os.environ["JWT_PUBLIC_KEY"] = _generate_key_pair()
     os.environ["JWT_KEY_ID"] = "test"
+    os.environ["DATABASE_POOL_SIZE"] = "0"
     os.environ["ALLOWED_ORIGINS"] = "https://signal.test, https://admin.signal.test"
     get_settings.cache_clear()
     postgres.reset()
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.execute(text("DROP SCHEMA public CASCADE"))
         session.execute(text("CREATE SCHEMA public"))
     command.upgrade(Config("alembic.ini"), "head")
@@ -51,5 +53,5 @@ def _clean_tables() -> Iterator[None]:
     yield
     names = ", ".join(table.name for table in Base.metadata.sorted_tables)
     if names:
-        with postgres.transaction() as session:
+        with database.transaction() as session:
             session.execute(text(f"TRUNCATE {names} CASCADE"))

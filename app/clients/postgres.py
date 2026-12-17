@@ -1,56 +1,57 @@
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.exceptions import DomainError
 
 
 @lru_cache
-def _engine() -> Engine:
-    """PostgreSQL 엔진 전역 싱글턴"""
-    return create_engine(get_settings().database_url, pool_pre_ping=True)
+def _engine() -> AsyncEngine:
+    """PostgreSQL 비동기 엔진 전역 싱글턴"""
+    settings = get_settings()
+    if settings.database_pool_size == 0:
+        return create_async_engine(settings.database_url, poolclass=NullPool)
+    return create_async_engine(settings.database_url, pool_pre_ping=True, pool_size=settings.database_pool_size)
 
 
 @lru_cache
-def _session_factory() -> sessionmaker[Session]:
+def _session_factory() -> async_sessionmaker[AsyncSession]:
     """세션 팩토리 전역 싱글턴"""
-    return sessionmaker(bind=_engine(), expire_on_commit=False)
+    return async_sessionmaker(bind=_engine(), expire_on_commit=False)
 
 
-@contextmanager
-def transaction() -> Iterator[Session]:
+@asynccontextmanager
+async def transaction() -> AsyncIterator[AsyncSession]:
     """트랜잭션 하나 정상 종료 커밋 예외 롤백"""
     session = _session_factory()()
     try:
         yield session
-        session.commit()
+        await session.commit()
     except DomainError as error:
-        _finish(session, error.keeps_changes)
+        await _finish(session, error.keeps_changes)
         raise
     except Exception:
-        session.rollback()
+        await session.rollback()
         raise
     finally:
-        session.close()
+        await session.close()
 
 
-def _finish(session: Session, keeps_changes: bool) -> None:
+async def _finish(session: AsyncSession, keeps_changes: bool) -> None:
     """도메인 예외 뒤 커밋 또는 롤백"""
     if keeps_changes:
-        session.commit()
+        await session.commit()
         return None
-    session.rollback()
+    await session.rollback()
     return None
 
 
 def reset() -> None:
     """엔진과 세션 팩토리 버림 설정 교체용"""
-    if _engine.cache_info().currsize:
-        _engine().dispose()
     _session_factory.cache_clear()
     _engine.cache_clear()
     return None

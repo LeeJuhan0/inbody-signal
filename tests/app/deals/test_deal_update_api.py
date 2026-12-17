@@ -4,11 +4,11 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.clients import postgres
 from app.deals.enums import DealStage
 from app.deals.models import Deal, DealStageHistory
 from tests.app.deals.test_claim_api import _headers_of, _user_id_of
 from tests.app.deals.test_deal_read_api import _close_with_amount, _deal_id_of
+from tests import database
 
 MEETING = {"scheduled": True, "at": "2026-07-20T05:00:00Z"}
 CONTACT = {"name": "담당 주무관", "email": "contact@example.go.kr", "phone": "063-000-0000"}
@@ -16,7 +16,7 @@ CONTACT = {"name": "담당 주무관", "email": "contact@example.go.kr", "phone"
 
 def _stages(deal_id: UUID) -> list[DealStage]:
     """영업 건의 단계 진입 기록"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         statement = select(DealStageHistory.stage).where(DealStageHistory.deal_id == deal_id)
         return list(session.scalars(statement.order_by(DealStageHistory.entered_at)))
 
@@ -48,7 +48,7 @@ def test_단계가_바뀔_때만_진입_기록이_쌓인다(
         client.patch(f"/api/deals/{deal_id}", json={"stage": stage}, headers=auth_headers)
 
     assert _stages(deal_id)[before:] == [DealStage.AWAITING_ORDER, DealStage.CONTACTED]
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         deal = session.get_one(Deal, deal_id)
         assert deal.stage == DealStage.CONTACTED
 
@@ -86,7 +86,7 @@ def test_미팅을_안_잡힘으로_바꾸면_연락처가_지워진다(
 
     assert data["data"]["meeting"] == {"scheduled": False, "at": None}
     assert data["data"]["contact"] is None
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         deal = session.get_one(Deal, deal_id)
         assert (deal.contact_name, deal.contact_email, deal.contact_phone) == (None, None, None)
 

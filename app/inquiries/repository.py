@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from sqlalchemy import Select, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.inquiries.enums import InquiryStatus, InquiryType
@@ -9,11 +9,11 @@ from app.inquiries.exceptions import InquiryNotFoundError
 from app.inquiries.models import Inquiry
 
 
-def save_inquiry(session: Session, author_id: UUID, inquiry_type: InquiryType, title: str, content: str) -> Inquiry:
+async def save_inquiry(session: AsyncSession, author_id: UUID, inquiry_type: InquiryType, title: str, content: str) -> Inquiry:
     """문의 저장 후 id와 시각 확정"""
     inquiry = Inquiry(author_id=author_id, type=inquiry_type, title=title, content=content)
     session.add(inquiry)
-    session.flush()
+    await session.flush()
     return inquiry
 
 
@@ -28,8 +28,8 @@ def _with_filters[T: tuple](
     return statement
 
 
-def list_inquiries(
-    session: Session,
+async def list_inquiries(
+    session: AsyncSession,
     inquiry_status: InquiryStatus | None,
     inquiry_type: InquiryType | None,
     offset: int,
@@ -39,26 +39,26 @@ def list_inquiries(
     statement = select(Inquiry, User.name).join(User, User.id == Inquiry.author_id)
     statement = _with_filters(statement, inquiry_status, inquiry_type)
     statement = statement.order_by(Inquiry.created_at.desc(), Inquiry.id.desc()).offset(offset).limit(limit)
-    return [(inquiry, name) for inquiry, name in session.execute(statement)]
+    return [(inquiry, name) for inquiry, name in await session.execute(statement)]
 
 
-def count_inquiries(session: Session, inquiry_status: InquiryStatus | None, inquiry_type: InquiryType | None) -> int:
+async def count_inquiries(session: AsyncSession, inquiry_status: InquiryStatus | None, inquiry_type: InquiryType | None) -> int:
     """조건에 맞는 문의 수"""
     statement = _with_filters(select(func.count()).select_from(Inquiry), inquiry_status, inquiry_type)
-    return session.scalar(statement) or 0
+    return await session.scalar(statement) or 0
 
 
-def get_inquiry_for_update(session: Session, inquiry_id: UUID) -> Inquiry:
+async def get_inquiry_for_update(session: AsyncSession, inquiry_id: UUID) -> Inquiry:
     """문의 잠금 조회, 없으면 예외"""
-    inquiry = session.scalars(select(Inquiry).where(Inquiry.id == inquiry_id).with_for_update()).one_or_none()
+    inquiry = (await session.scalars(select(Inquiry).where(Inquiry.id == inquiry_id).with_for_update())).one_or_none()
     if inquiry is None:
         raise InquiryNotFoundError()
     return inquiry
 
 
-def get_inquiry(session: Session, inquiry_id: UUID) -> Inquiry:
+async def get_inquiry(session: AsyncSession, inquiry_id: UUID) -> Inquiry:
     """문의 한 건, 없으면 예외"""
-    inquiry = session.get(Inquiry, inquiry_id)
+    inquiry = await session.get(Inquiry, inquiry_id)
     if inquiry is None:
         raise InquiryNotFoundError()
     return inquiry

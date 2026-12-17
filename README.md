@@ -45,6 +45,7 @@ poetry run pytest
 | 이름 | 내용 |
 |---|---|
 | `DATABASE_URL` | PostgreSQL 주소. 로컬은 `docker-compose.yml` 의 계정과 5434 포트 |
+| `DATABASE_POOL_SIZE` | DB 연결 풀 크기. 기본 5. 0 이면 풀을 쓰지 않는다(테스트) |
 | `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`, `JWT_KEY_ID` | Access 토큰 서명용 RSA 키 쌍(PEM)과 키 식별자. 테스트는 실행할 때마다 새로 만든다 |
 | `ALLOWED_ORIGINS` | 쿠키를 쓰는 API(재발급, 로그아웃)를 부를 수 있는 화면 주소. 쉼표로 구분 |
 | `TEST_DATABASE_URL` | 테스트용 데이터베이스 주소. 없으면 로컬 기본값을 쓴다 |

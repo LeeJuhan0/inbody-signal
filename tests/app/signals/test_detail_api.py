@@ -5,10 +5,10 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 
 from app.bids.models import BidNotice
-from app.clients import postgres
 from app.core import ids
 from app.signals.enums import AnalysisStatus, EvalLabel, NegReason, TopicType
 from app.signals.models import Signal, SignalChunk, SignalEval, SignalSimilarCase
+from tests import database
 
 
 def _make_case(
@@ -21,7 +21,7 @@ def _make_case(
 ) -> UUID:
     """평가 데이터 한 행과 공고 저장"""
     case_id = ids.new_id()
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         if notice_no is not None:
             session.add(
                 BidNotice(bid_notice_no=notice_no, notice_date=date(2025, 6, 13), title="장비 구입", budget_krw=47000000)
@@ -49,7 +49,7 @@ def _make_case(
 
 def _link(signal_id: UUID, case_ids: list[UUID]) -> None:
     """기사에 참고 사례를 순위대로 연결"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.add_all(
             SignalSimilarCase(signal_id=signal_id, rank=rank, signal_eval_id=case_id)
             for rank, case_id in enumerate(case_ids, start=1)
@@ -148,7 +148,7 @@ def test_사례_상세는_본문과_강조_위치와_공고_결과를_준다(
     signal_id = make_signal()
     body = "남원시는 센터를 짓는다. 건강생활지원센터는 2025년 7월에 개관한다."
     case_id = _make_case("남원시 의료접근성 강화", notice_no="R25BK00854354-000", signal_id=signal_id, win_result="유찰")
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.get_one(Signal, signal_id).body = body
         session.add(SignalChunk(signal_eval_id=case_id, slot="timeline", text="건강생활지원센터는 2025년 7월에 개관한다."))
         session.add(SignalChunk(signal_eval_id=case_id, slot="summary", text="남원시는 센터를 짓는다."))

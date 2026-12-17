@@ -8,20 +8,19 @@ from sqlalchemy import update
 from app.admin import service
 from app.bids.enums import ProcurementStatus
 from app.bids.models import SignalProcurement
-from app.clients import postgres
 from app.core import clock, ids
 from app.deals.models import Deal
 from app.signals.enums import TopicType
 from app.signals.models import Signal
 from tests.app.deals.test_claim_api import _headers_of, _user_id_of
+from tests import database
 
 WON = {"inbodyWon": True, "orgPurchased": "yes", "purchaseRoute": "mall", "contractAmountKrw": 47000000}
 
 
 def _aggregate() -> None:
     """일별 통계를 다시 계산"""
-    with postgres.transaction() as session:
-        service.aggregate_stats(session, 7)
+    database.call(service.aggregate_stats, 7)
 
 
 def _claim(client: TestClient, headers: dict[str, str], signal_id: UUID) -> str:
@@ -31,7 +30,7 @@ def _claim(client: TestClient, headers: dict[str, str], signal_id: UUID) -> str:
 
 def _set_notice_in(signal_id: UUID, days: int) -> None:
     """오늘부터 며칠 뒤에 같은 시설 공고가 올라온 것으로 저장"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         notice_date = clock.today_kst() + timedelta(days=days)
         session.add(
             SignalProcurement(signal_id=signal_id, status=ProcurementStatus.NOTICE_POSTED, first_notice_date=notice_date)
@@ -48,13 +47,13 @@ def test_담당자별_현황은_담당_건이_있는_사람만_건수_많은_순
     me = _user_id_of(auth_headers)
     kim = make_user("kim")
     early = make_signal()
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.execute(update(Signal).where(Signal.id == early).values(created_at=clock.now_utc() - timedelta(days=2)))
     _set_notice_in(early, 21)
     won_deal = _claim(client, auth_headers, early)
     client.post(f"/api/deals/{won_deal}/result", json=WON, headers=auth_headers)
     stale_deal = _claim(client, auth_headers, make_signal())
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         long_ago = clock.now_utc() - timedelta(days=31)
         session.execute(update(Deal).where(Deal.id == UUID(stale_deal)).values(stage_changed_at=long_ago))
     _claim(client, _headers_of(kim), make_signal())

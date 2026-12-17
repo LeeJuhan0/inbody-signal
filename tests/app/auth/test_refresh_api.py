@@ -8,10 +8,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
 from app.auth.models import RefreshToken, User
-from app.clients import postgres
 from app.core import clock
 from app.core.config import get_settings
 from tests.app.conftest import TEST_PASSWORD
+from tests import database
 
 _URL = "/api/auth/token/refresh"
 _REFRESH_TOKEN_INVALID = {"code": "REFRESH_TOKEN_INVALID", "message": "다시 로그인해 주세요.", "details": None}
@@ -32,7 +32,7 @@ def _refresh(client: TestClient, refresh_token: str, origin: str | None = None):
 
 def _live_token_count() -> int:
     """폐기되지 않은 Refresh 토큰 수"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         return len(list(session.scalars(select(RefreshToken.id).where(RefreshToken.revoked_at.is_(None)))))
 
 
@@ -48,7 +48,7 @@ def test_Refresh_쿠키로_새_Access_토큰을_받는다(client: TestClient, lo
 
     data = response.json()["data"]
     claims = jwt.decode(data["accessToken"], get_settings().jwt_public_key, algorithms=["RS256"])
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         user_id = session.scalars(select(User.id)).one()
     assert response.status_code == 200
     assert data["expiresIn"] == 900
@@ -93,7 +93,7 @@ def test_모르는_Refresh_값이면_401이다(client: TestClient, login_cookie:
 
 
 def test_만료된_Refresh면_401이다(client: TestClient, login_cookie: str):
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.execute(update(RefreshToken).values(expires_at=clock.now_utc() - timedelta(seconds=1)))
 
     response = _refresh(client, login_cookie)
@@ -103,7 +103,7 @@ def test_만료된_Refresh면_401이다(client: TestClient, login_cookie: str):
 
 
 def test_중지된_계정이면_403이고_Refresh를_폐기한다(client: TestClient, login_cookie: str):
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.execute(update(User).values(is_active=False))
 
     response = _refresh(client, login_cookie)
