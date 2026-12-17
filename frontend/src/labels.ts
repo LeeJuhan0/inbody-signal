@@ -1,5 +1,5 @@
-export const TIER: Record<string, string> = { now: "지금 연락", watch: "지켜보기", lowered: "내려간 것" };
-export const LOWERED: Record<string, string> = { irrelevant: "무관", alreadyOrdered: "이미 발주됨", postOpening: "사후 기사" };
+export const TIER: Record<string, string> = { now: "지금 연락", watch: "지켜보기", lowered: "보류" };
+export const LOWERED: Record<string, string> = { irrelevant: "무관", alreadyOrdered: "이미 발주됨", postOpening: "사후 기사", held: "담당자 보류" };
 export const TOPIC: Record<string, string> = { planning: "계획/조성", opening: "개소 알림", operating: "운영/이용", other: "기타" };
 export const FACILITY: Record<string, string> = {
   healingForest: "치유의숲",
