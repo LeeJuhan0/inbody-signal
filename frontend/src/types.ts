@@ -169,6 +169,7 @@ export type Evaluation = {
     procurementMatch: { positiveFound: Ratio; postOpeningAlreadyOrdered: Ratio };
     restoreCount: number;
   };
+  clustering: { autoCount: number; mergeCount: number; splitCount: number };
   similarity: {
     runs: { evaluatedAt: string; nTrain: number; nTest: number; accuracy: number | null; positivePrecision: number | null; positiveRecall: number | null }[];
   };

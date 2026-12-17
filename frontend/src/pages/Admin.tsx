@@ -103,6 +103,12 @@ function Dashboard({ range }: { range: Range }) {
               <dd>{evaluation.ruleFilter.missedPreArticles.count}건</dd>
               <dt>다시 올린 횟수</dt>
               <dd>{evaluation.ruleFilter.restoreCount}회</dd>
+              <dt>자동으로 묶인 기사</dt>
+              <dd>{evaluation.clustering.autoCount}건</dd>
+              <dt>사람이 묶음에서 뺀 횟수(잘못 묶음)</dt>
+              <dd>{evaluation.clustering.splitCount}회</dd>
+              <dt>사람이 직접 묶은 횟수(놓침)</dt>
+              <dd>{evaluation.clustering.mergeCount}회</dd>
               <dt>참고 사례 검색 정확도</dt>
               <dd>{run ? `${percent(run.accuracy)} (학습 ${run.nTrain}, 시험 ${run.nTest})` : "평가 전"}</dd>
             </dl>
