@@ -1,5 +1,7 @@
 from collections import Counter
+from collections.abc import Mapping
 from datetime import date
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -171,7 +173,7 @@ def _watch_points(card: SignalCardOut, judgment: TierJudgment, cases: list[Signa
 def get_case(session: Session, case_id: UUID) -> CaseOut:
     """참고 사례의 저장된 본문과 결과"""
     signal_eval, signal, notice = repository.get_case(session, case_id)
-    body = signal.body if signal else None
+    body = signal_eval.body or (signal.body if signal else None)
     slot_texts = {chunk.slot: chunk.text for chunk in repository.list_eval_chunks(session, signal_eval.id)}
     days = utils.lead_days(signal_eval.published_at, signal_eval.notice_date)
     result = None
@@ -186,7 +188,7 @@ def get_case(session: Session, case_id: UUID) -> CaseOut:
     return CaseOut(
         case_id=signal_eval.id,
         title=signal_eval.article_title,
-        publisher=signal.publisher if signal else None,
+        publisher=signal_eval.publisher or (signal.publisher if signal else None),
         published_at=signal_eval.published_at,
         org_name=signal_eval.org_name,
         facility_type=signal_eval.facility_type,
@@ -359,3 +361,18 @@ def _price_range_out(signal: Signal, price_ranges: dict[str, tuple[int, int, int
         return None
     low, high, count = price_ranges[facility_type]
     return PriceRangeOut(min_krw=low, max_krw=high, case_count=count)
+
+
+def import_research_evals(
+    session: Session,
+    rows: list[Mapping[str, Any]],
+    chunks: Mapping[int, list[tuple[str, str]]],
+    embeddings: Mapping[str, list[float]],
+) -> int:
+    """연구용 평가 데이터에서 아직 없는 행만 가져오기"""
+    known_urls = repository.list_eval_urls(session)
+    new_rows = [row for row in rows if row["article_url"] not in known_urls]
+    for row in new_rows:
+        row_chunks = [(slot, text, embeddings.get(text)) for slot, text in chunks.get(row["id"], [])]
+        repository.save_imported_eval(session, utils.research_eval_values(row), row_chunks)
+    return len(new_rows)
