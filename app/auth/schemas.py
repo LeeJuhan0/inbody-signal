@@ -14,6 +14,20 @@ class LoginRequest(CamelModel):
     password: str = Field(min_length=utils.PASSWORD_MIN_LENGTH, max_length=utils.PASSWORD_MAX_LENGTH)
 
 
+class SignupRequest(CamelModel):
+    """회원가입 요청 아이디 이름 비밀번호"""
+
+    login_id: str = Field(min_length=1, max_length=utils.LOGIN_ID_MAX_LENGTH)
+    name: str = Field(min_length=1, max_length=utils.NAME_MAX_LENGTH)
+    password: str = Field(min_length=utils.PASSWORD_MIN_LENGTH, max_length=utils.PASSWORD_MAX_LENGTH)
+
+
+class SignupOut(CamelModel):
+    """가입한 사용자 id"""
+
+    user_id: UUID
+
+
 class TokenOut(CamelModel):
     """Access 토큰과 남은 수명"""
 
