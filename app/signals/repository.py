@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.auth.models import User
 from app.bids.models import BidNotice
 from app.deals.models import Deal
 from app.signals import utils
@@ -19,6 +20,7 @@ from app.signals.models import (
     SignalAnalysisHistory,
     SignalChunk,
     SignalEval,
+    SignalHold,
     SignalMark,
     SignalRestore,
     SignalSimilarCase,
@@ -34,6 +36,7 @@ def _analyzed_signals() -> Select[tuple[Signal]]:
         .options(
             joinedload(Signal.analysis),
             joinedload(Signal.restore),
+            joinedload(Signal.hold).joinedload(SignalHold.held_by),
             joinedload(Signal.procurement),
             joinedload(Signal.deal).joinedload(Deal.owner),
         )
@@ -168,6 +171,7 @@ async def get_signal_for_update(session: AsyncSession, signal_id: UUID) -> Signa
         .options(
             joinedload(Signal.analysis),
             joinedload(Signal.restore),
+            joinedload(Signal.hold).joinedload(SignalHold.held_by),
             joinedload(Signal.procurement),
             joinedload(Signal.deal).joinedload(Deal.owner),
         )
@@ -184,6 +188,21 @@ async def save_restore(session: AsyncSession, signal: Signal, restored_by_id: UU
     signal.restore = restore
     await session.flush()
     return restore
+
+
+async def save_hold(session: AsyncSession, signal: Signal, held_by: User) -> None:
+    """담당자 보류 기록 저장"""
+    signal.hold = SignalHold(signal_id=signal.id, held_by_id=held_by.id, held_by=held_by)
+    await session.flush()
+    return None
+
+
+async def delete_hold(session: AsyncSession, signal: Signal) -> None:
+    """담당자 보류 기록 삭제"""
+    await session.delete(signal.hold)
+    signal.hold = None
+    await session.flush()
+    return None
 
 
 async def get_signal_eval(session: AsyncSession, signal_id: UUID) -> SignalEval | None:
