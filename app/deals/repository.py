@@ -2,7 +2,8 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import Select, func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from app.auth.models import User
 from app.deals.exceptions import DealNotFoundError
@@ -14,8 +15,8 @@ from app.signals.models import Signal, SignalAnalysis
 type DealRow = tuple[Deal, Signal, SignalAnalysis | None]
 
 
-def save_deal(
-    session: Session,
+async def save_deal(
+    session: AsyncSession,
     signal_id: UUID,
     owner: User,
     claimed_at: datetime,
@@ -32,28 +33,28 @@ def save_deal(
         claimed_lowered_reason=claimed_lowered_reason,
     )
     session.add(deal)
-    session.flush()
+    await session.flush()
     session.add(DealStageHistory(deal_id=deal.id, stage=deal.stage, entered_at=claimed_at, changed_by_id=owner.id))
     return deal
 
 
-def save_stage_history(session: Session, deal: Deal, changed_by_id: UUID) -> None:
+def save_stage_history(session: AsyncSession, deal: Deal, changed_by_id: UUID) -> None:
     """바뀐 단계의 진입 기록 저장"""
     session.add(
         DealStageHistory(deal_id=deal.id, stage=deal.stage, entered_at=deal.stage_changed_at, changed_by_id=changed_by_id)
     )
 
 
-def get_deal_for_update(session: Session, deal_id: UUID) -> Deal:
+async def get_deal_for_update(session: AsyncSession, deal_id: UUID) -> Deal:
     """영업 건 잠금 조회, 없으면 예외"""
-    deal = session.scalars(select(Deal).where(Deal.id == deal_id).with_for_update()).one_or_none()
+    deal = (await session.scalars(select(Deal).where(Deal.id == deal_id).with_for_update())).one_or_none()
     if deal is None:
         raise DealNotFoundError()
     return deal
 
 
-def save_result(
-    session: Session,
+async def save_result(
+    session: AsyncSession,
     deal_id: UUID,
     inbody_won: bool,
     org_purchased: OrgPurchased,
@@ -64,7 +65,7 @@ def save_result(
     recorded_at: datetime,
 ) -> DealResult:
     """영업 건의 결과를 새로 넣거나 덮어쓰기"""
-    result = session.get(DealResult, deal_id) or DealResult(deal_id=deal_id)
+    result = await session.get(DealResult, deal_id) or DealResult(deal_id=deal_id)
     result.inbody_won = inbody_won
     result.org_purchased = org_purchased
     result.purchase_route = purchase_route
@@ -73,7 +74,7 @@ def save_result(
     result.note = note
     result.updated_at = recorded_at
     session.add(result)
-    session.flush()
+    await session.flush()
     return result
 
 
@@ -102,8 +103,8 @@ def _deal_rows() -> Select[DealRow]:
     )
 
 
-def list_deals(
-    session: Session,
+async def list_deals(
+    session: AsyncSession,
     owner_id: UUID | None,
     stage: DealStage | None,
     is_closed: bool | None,
@@ -113,24 +114,24 @@ def list_deals(
     """조건에 맞는 영업 건을 최근 수정순으로 한 페이지"""
     statement = _with_filters(_deal_rows(), owner_id, stage, is_closed)
     statement = statement.order_by(Deal.updated_at.desc(), Deal.id.desc()).offset(offset).limit(limit)
-    return [(deal, signal, analysis) for deal, signal, analysis in session.execute(statement)]
+    return [(deal, signal, analysis) for deal, signal, analysis in await session.execute(statement)]
 
 
-def count_deals(session: Session, owner_id: UUID | None, stage: DealStage | None, is_closed: bool | None) -> int:
+async def count_deals(session: AsyncSession, owner_id: UUID | None, stage: DealStage | None, is_closed: bool | None) -> int:
     """조건에 맞는 영업 건 수"""
     statement = _with_filters(select(func.count()).select_from(Deal), owner_id, stage, is_closed)
-    return session.scalar(statement) or 0
+    return await session.scalar(statement) or 0
 
 
-def get_deal_row(session: Session, deal_id: UUID) -> DealRow:
+async def get_deal_row(session: AsyncSession, deal_id: UUID) -> DealRow:
     """영업 건 한 건과 원 기사, 없으면 예외"""
-    row = session.execute(_deal_rows().where(Deal.id == deal_id)).one_or_none()
+    row = (await session.execute(_deal_rows().where(Deal.id == deal_id))).one_or_none()
     if row is None:
         raise DealNotFoundError()
     return row[0], row[1], row[2]
 
 
-def count_won_deals(session: Session, owner_id: UUID) -> int:
+async def count_won_deals(session: AsyncSession, owner_id: UUID) -> int:
     """담당자가 인바디 수주로 끝낸 영업 건 수"""
     statement = (
         select(func.count())
@@ -138,4 +139,4 @@ def count_won_deals(session: Session, owner_id: UUID) -> int:
         .join(DealResult, DealResult.deal_id == Deal.id)
         .where(Deal.owner_id == owner_id, DealResult.inbody_won.is_(True))
     )
-    return session.scalar(statement) or 0
+    return await session.scalar(statement) or 0
