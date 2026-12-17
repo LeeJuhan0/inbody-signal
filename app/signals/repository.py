@@ -11,7 +11,7 @@ from app.auth.models import User
 from app.bids.models import BidNotice
 from app.deals.models import Deal
 from app.signals import utils
-from app.signals.enums import AnalysisStatus
+from app.signals.enums import AnalysisStatus, Tier
 from app.signals.exceptions import CaseNotFoundError, CommentNotFoundError, SignalNotFoundError
 from app.signals.models import (
     Comment,
@@ -20,8 +20,8 @@ from app.signals.models import (
     SignalAnalysisHistory,
     SignalChunk,
     SignalEval,
-    SignalHold,
     SignalMark,
+    SignalOverride,
     SignalRestore,
     SignalSimilarCase,
     SimEval,
@@ -36,7 +36,7 @@ def _analyzed_signals() -> Select[tuple[Signal]]:
         .options(
             joinedload(Signal.analysis),
             joinedload(Signal.restore),
-            joinedload(Signal.hold).joinedload(SignalHold.held_by),
+            joinedload(Signal.override).joinedload(SignalOverride.set_by),
             joinedload(Signal.procurement),
             joinedload(Signal.deal).joinedload(Deal.owner),
         )
@@ -171,7 +171,7 @@ async def get_signal_for_update(session: AsyncSession, signal_id: UUID) -> Signa
         .options(
             joinedload(Signal.analysis),
             joinedload(Signal.restore),
-            joinedload(Signal.hold).joinedload(SignalHold.held_by),
+            joinedload(Signal.override).joinedload(SignalOverride.set_by),
             joinedload(Signal.procurement),
             joinedload(Signal.deal).joinedload(Deal.owner),
         )
@@ -190,18 +190,20 @@ async def save_restore(session: AsyncSession, signal: Signal, restored_by_id: UU
     return restore
 
 
-async def save_hold(session: AsyncSession, signal: Signal, held_by: User) -> None:
-    """담당자 보류 기록 저장"""
-    signal.hold = SignalHold(signal_id=signal.id, held_by_id=held_by.id, held_by=held_by)
+async def save_override(session: AsyncSession, signal: Signal, set_by: User, tier: Tier) -> None:
+    """담당자가 정한 단계를 새로 저장"""
+    await delete_override(session, signal)
+    signal.override = SignalOverride(signal_id=signal.id, set_by_id=set_by.id, set_by=set_by, tier=tier)
     await session.flush()
     return None
 
 
-async def delete_hold(session: AsyncSession, signal: Signal) -> None:
-    """담당자 보류 기록 삭제"""
-    await session.delete(signal.hold)
-    signal.hold = None
-    await session.flush()
+async def delete_override(session: AsyncSession, signal: Signal) -> None:
+    """담당자가 정한 단계 삭제"""
+    if signal.override is not None:
+        await session.delete(signal.override)
+        signal.override = None
+        await session.flush()
     return None
 
 
