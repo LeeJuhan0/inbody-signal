@@ -1,12 +1,12 @@
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.bids.models import BidNotice
 from app.deals.models import Deal
 from app.signals.enums import AnalysisStatus
-from app.signals.exceptions import CommentNotFoundError, SignalNotFoundError
+from app.signals.exceptions import CaseNotFoundError, CommentNotFoundError, SignalNotFoundError
 from app.signals.models import (
     Comment,
     Signal,
@@ -19,9 +19,9 @@ from app.signals.models import (
 )
 
 
-def list_analyzed_signals(session: Session, facility_type: str | None) -> list[Signal]:
-    """분석이 끝난 기사와 판정용 관계 조회"""
-    statement = (
+def _analyzed_signals() -> Select[tuple[Signal]]:
+    """분석이 끝난 기사와 판정용 관계를 읽는 조회"""
+    return (
         select(Signal)
         .where(Signal.analysis_status == AnalysisStatus.DONE)
         .options(
@@ -31,6 +31,50 @@ def list_analyzed_signals(session: Session, facility_type: str | None) -> list[S
             joinedload(Signal.deal).joinedload(Deal.owner),
         )
     )
+
+
+def get_analyzed_signal(session: Session, signal_id: UUID) -> Signal:
+    """분석이 끝난 기사 한 건, 없거나 분석 중이면 예외"""
+    signal = session.scalars(_analyzed_signals().where(Signal.id == signal_id)).unique().one_or_none()
+    if signal is None:
+        raise SignalNotFoundError()
+    return signal
+
+
+def list_similar_cases(session: Session, signal_id: UUID) -> list[tuple[SignalEval, BidNotice | None]]:
+    """기사에 구해 둔 참고 사례와 공고를 순위대로"""
+    statement = (
+        select(SignalEval, BidNotice)
+        .join(SignalSimilarCase, SignalSimilarCase.signal_eval_id == SignalEval.id)
+        .outerjoin(BidNotice, BidNotice.bid_notice_no == SignalEval.bid_notice_no)
+        .where(SignalSimilarCase.signal_id == signal_id)
+        .order_by(SignalSimilarCase.rank)
+    )
+    return [(signal_eval, notice) for signal_eval, notice in session.execute(statement)]
+
+
+def get_case(session: Session, case_id: UUID) -> tuple[SignalEval, Signal | None, BidNotice | None]:
+    """평가 데이터 한 행과 원 기사, 공고, 없으면 예외"""
+    statement = (
+        select(SignalEval, Signal, BidNotice)
+        .outerjoin(Signal, Signal.id == SignalEval.signal_id)
+        .outerjoin(BidNotice, BidNotice.bid_notice_no == SignalEval.bid_notice_no)
+        .where(SignalEval.id == case_id)
+    )
+    row = session.execute(statement).one_or_none()
+    if row is None:
+        raise CaseNotFoundError()
+    return row[0], row[1], row[2]
+
+
+def list_eval_chunks(session: Session, signal_eval_id: UUID) -> list[SignalChunk]:
+    """평가 데이터 행에 딸린 청크"""
+    return list(session.scalars(select(SignalChunk).where(SignalChunk.signal_eval_id == signal_eval_id)))
+
+
+def list_analyzed_signals(session: Session, facility_type: str | None) -> list[Signal]:
+    """분석이 끝난 기사와 판정용 관계 조회"""
+    statement = _analyzed_signals()
     if facility_type is not None:
         statement = statement.where(Signal.analysis.has(SignalAnalysis.facility_type == facility_type))
     return list(session.scalars(statement).unique())
