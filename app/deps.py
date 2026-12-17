@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import service as auth_service
 from app.auth import utils
 from app.auth.exceptions import OriginNotAllowedError
+from app.bids import service as bids_service
 from app.clients import postgres
 from app.core.config import get_settings
 from app.core.exceptions import TokenExpiredError, UnauthorizedError
@@ -70,6 +71,7 @@ async def analyze_signal(signal_id: UUID, published_at_known: bool) -> None:
             await signals_service.save_analysis(
                 session, signal_id, values, chunks, vectors, None if published_at_known else extracted_date
             )
+            await bids_service.match_signals(session, signal_id)
     except Exception:
         _logger.exception("기사 분석 실패 signal_id=%s", signal_id)
         async with postgres.transaction() as session:

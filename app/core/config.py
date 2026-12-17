@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     aws_region: str = "ap-northeast-2"
     aws_profile: str | None = None
     bedrock_claude_model: str = "global.anthropic.claude-sonnet-4-6"
+    data_go_kr_key: str = ""
 
 
 @lru_cache
