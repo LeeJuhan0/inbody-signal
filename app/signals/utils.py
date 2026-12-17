@@ -137,6 +137,29 @@ def research_eval_values(row: Mapping[str, Any]) -> dict[str, Any]:
 CHUNK_SLOTS = ("budget_amount", "budget_stage", "need", "timeline", "summary")
 ANALYSIS_STALE_MINUTES = 5
 NEWS_KEYWORDS = ("치유의 숲", "산림치유원", "건강생활지원센터", "주민건강센터", "체력인증센터", "헬스케어센터")
+NEWS_STAGE_WORDS = (
+    "계획",
+    "추진",
+    "공모",
+    "선정",
+    "유치",
+    "예산",
+    "국비",
+    "확보",
+    "설계",
+    "조성",
+    "건립",
+    "신축",
+    "착공",
+    "첫 삽",
+    "본격화",
+    "들어선다",
+    "준공",
+    "개소",
+    "개관",
+    "문 열",
+    "시범",
+)
 _ARTICLE_URL = re.compile(r"https?://\S{1,990}")
 SIMILAR_CASE_WEIGHT = 0.2
 DUPLICATE_THRESHOLD = 0.6
@@ -387,3 +410,8 @@ def is_article_url(url: str) -> bool:
 def is_keyword_in_title(keyword: str, title: str) -> bool:
     """띄어쓰기를 무시하고 제목에 검색어가 있는지"""
     return "".join(keyword.split()) in "".join(title.split())
+
+
+def is_stage_in_title(title: str) -> bool:
+    """제목에 계획부터 개소까지의 단계 낱말이 있는지"""
+    return any(is_keyword_in_title(word, title) for word in NEWS_STAGE_WORDS)
