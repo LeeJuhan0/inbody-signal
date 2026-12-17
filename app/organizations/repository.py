@@ -1,10 +1,12 @@
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.organizations.enums import DepartmentSource
-from app.organizations.models import OrganizationDepartment
+from app.organizations import utils
+from app.organizations.models import Organization, OrganizationAlias, OrganizationDepartment
 
 
 async def list_departments(session: AsyncSession, organization_ids: list[UUID]) -> list[OrganizationDepartment]:
@@ -35,3 +37,17 @@ async def save_user_department(
     department.updated_by_id = user_id
     await session.flush()
     return department
+
+
+async def get_or_create_organization(session: AsyncSession, name: str) -> UUID:
+    """표기가 같은 기관을 찾고 없으면 만들기"""
+    alias = utils.normalize_org_name(name)
+    known_id = await session.scalar(select(OrganizationAlias.organization_id).where(OrganizationAlias.alias == alias))
+    if known_id is not None:
+        return known_id
+    await session.execute(insert(Organization).values(name=name).on_conflict_do_nothing(index_elements=["name"]))
+    organization_id = (await session.scalars(select(Organization.id).where(Organization.name == name))).one()
+    await session.execute(
+        insert(OrganizationAlias).values(alias=alias, organization_id=organization_id).on_conflict_do_nothing()
+    )
+    return organization_id

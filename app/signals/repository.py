@@ -2,17 +2,20 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Select, delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from app.bids.models import BidNotice
 from app.deals.models import Deal
+from app.signals import utils
 from app.signals.enums import AnalysisStatus
 from app.signals.exceptions import CaseNotFoundError, CommentNotFoundError, SignalNotFoundError
 from app.signals.models import (
     Comment,
     Signal,
     SignalAnalysis,
+    SignalAnalysisHistory,
     SignalChunk,
     SignalEval,
     SignalMark,
@@ -223,4 +226,67 @@ async def save_imported_eval(
         SignalChunk(signal_eval_id=signal_eval.id, slot=slot, text=text, embedding=embedding)
         for slot, text, embedding in chunks
     )
+    return None
+
+
+async def get_signal_by_url(session: AsyncSession, article_url: str) -> Signal | None:
+    """기사 주소로 기사 조회"""
+    return (await session.scalars(select(Signal).where(Signal.article_url == article_url))).one_or_none()
+
+
+async def insert_signal(session: AsyncSession, values: dict[str, Any]) -> UUID | None:
+    """새 기사 저장, 주소가 이미 있으면 None"""
+    statement = insert(Signal).values(**values).on_conflict_do_nothing(index_elements=["article_url"])
+    return await session.scalar(statement.returning(Signal.id))
+
+
+async def lock_signal(session: AsyncSession, signal_id: UUID) -> Signal:
+    """기사 행을 잠그고 최신 값으로 조회"""
+    statement = select(Signal).where(Signal.id == signal_id).with_for_update()
+    signal = (await session.scalars(statement.execution_options(populate_existing=True))).one_or_none()
+    if signal is None:
+        raise SignalNotFoundError()
+    return signal
+
+
+async def save_analysis(
+    session: AsyncSession, signal_id: UUID, values: dict[str, Any], chunks: list[tuple[str, str, list[float]]]
+) -> None:
+    """분석 값과 이력, 청크를 새로 저장"""
+    await session.execute(delete(SignalChunk).where(SignalChunk.signal_id == signal_id))
+    await session.execute(delete(SignalAnalysis).where(SignalAnalysis.signal_id == signal_id))
+    session.add(SignalAnalysis(signal_id=signal_id, **values))
+    session.add(SignalAnalysisHistory(signal_id=signal_id, **values))
+    session.add_all(
+        SignalChunk(signal_id=signal_id, slot=slot, text=text, embedding=embedding) for slot, text, embedding in chunks
+    )
+    await session.flush()
+    return None
+
+
+async def list_eval_embeddings(session: AsyncSession, excluded_url: str) -> dict[UUID, list[list[float]]]:
+    """평가 데이터의 사례별 청크 임베딩, 같은 기사는 제외"""
+    statement = (
+        select(SignalChunk.signal_eval_id, SignalChunk.embedding)
+        .join(SignalEval, SignalEval.id == SignalChunk.signal_eval_id)
+        .where(
+            SignalChunk.embedding.is_not(None),
+            SignalChunk.slot.in_(utils.CHUNK_SLOTS),
+            SignalEval.article_url != excluded_url,
+        )
+    )
+    embeddings: dict[UUID, list[list[float]]] = {}
+    for signal_eval_id, embedding in await session.execute(statement):
+        embeddings.setdefault(signal_eval_id, []).append(list(embedding))
+    return embeddings
+
+
+async def replace_similar_cases(session: AsyncSession, signal_id: UUID, case_ids: list[UUID]) -> None:
+    """기사의 참고 사례를 순위대로 다시 저장"""
+    await session.execute(delete(SignalSimilarCase).where(SignalSimilarCase.signal_id == signal_id))
+    session.add_all(
+        SignalSimilarCase(signal_id=signal_id, rank=rank, signal_eval_id=case_id)
+        for rank, case_id in enumerate(case_ids, start=1)
+    )
+    await session.flush()
     return None
