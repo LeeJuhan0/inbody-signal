@@ -150,9 +150,13 @@ export function SignalCard({
             <span className="caption">{daysAgo(signal.publishedAt)}</span>
           </div>
           <div className="row">
-            {signal.tier === "lowered" && (
+            {signal.tier === "lowered" ? (
               <button className="link quiet" disabled={busy} onClick={() => act("restore")}>
                 다시 올리기
+              </button>
+            ) : (
+              <button className="link quiet" disabled={busy} onClick={() => act("hold")}>
+                보류
               </button>
             )}
             {signal.owner ? (

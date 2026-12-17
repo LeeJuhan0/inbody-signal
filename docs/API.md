@@ -349,7 +349,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | items[].topicType | string | N | 주제 유형(5절) |
 | items[].tier | string | N | `now` \| `watch` \| `lowered` |
 | items[].tierReason | string | N | 단계의 이유 한 줄(5.1절 문구) |
-| items[].loweredReason | string | Y | `tier=lowered`일 때만 값 |
+| items[].loweredReason | string | Y | `tier=lowered`일 때만 값. `irrelevant` \| `alreadyOrdered` \| `postOpening` \| `held`(담당자 보류, 4.36) |
 | items[].expectedOpenDate | string | Y | 예상 개소일. 기사에 시기가 없으면 null |
 | items[].daysUntilOpen | number | Y | 오늘부터 예상 개소일까지 남은 날. 지났으면 음수이고 그 기사는 `watch`에 "개소일 지남"으로 둔다(5.1절) |
 | items[].expectedOpenText | string | Y | 개소 시기의 원문 표현("오는 8월 준공") |
@@ -654,7 +654,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 **비즈니스 규칙**
 
-1. `loweredReason=irrelevant`인 기사만 대상이다 `초안`. 이미 발주됨·사후 기사는 사실 근거가 있으므로 되돌릴 수 없다.
+1. `loweredReason`이 `irrelevant`이거나 `held`(담당자 보류, 4.36)인 기사만 대상이다 `초안`. 이미 발주됨·사후 기사는 사실 근거가 있으므로 되돌릴 수 없다. `held`는 보류 기록을 지우고 5.1절대로 다시 판정한다.
 2. 되돌린 기사는 5.1절의 ① 무관 규칙만 건너뛰고 ②부터 다시 판정한다. 결과가 다시 `lowered`(이미 발주됨)일 수 있다.
 3. 누가 언제 되돌렸는지 기록한다.
 
@@ -1984,6 +1984,37 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 |---|---|---|
 | 400 | `INVALID_REQUEST` | `from`·`to` 형식 오류, `from`이 `to`보다 늦음 |
 
+### 4.36 담당자 보류 — `POST /signals/{signalId}/hold`
+
+**기본 정보**
+
+| 항목 | 값 |
+|---|---|
+| Method | POST |
+| URL | `/api/signals/{signalId}/hold` |
+| 권한 | 로그인 사용자 모두 `초안` |
+| 설명 | 지금 연락이나 지켜보기에 있는 기사를 담당자가 보류 탭으로 내린다 |
+| 관련 기능 | SIG-37 |
+
+**요청** 본문 없음.
+
+**비즈니스 규칙**
+
+1. 지금 `now`나 `watch`인 기사만 대상이다. 담당자가 지정된 기사도 보류할 수 있고 영업 건은 그대로 남는다 `초안`.
+2. 보류한 기사는 5.1절 규칙보다 먼저 `lowered`로 판정하고 `loweredReason`은 `held`, 이유는 "담당자 보류: 이름"이다.
+3. 묶음(4.5)의 한 기사를 보류하면 그 기사가 묶음의 카드가 되어 묶음 전체가 보류 탭으로 간다.
+4. 다시 올리기(4.9)로 되돌린다. 누가 언제 보류했는지 기록하고 사유는 받지 않는다 `초안`.
+5. 관리자 통계(4.25~4.27)는 규칙의 판정만 세므로 담당자 보류는 반영하지 않는다.
+
+**응답** 200. 4.9와 같은 모양이다.
+
+**오류 응답**
+
+| HTTP | code | 상황 |
+|---|---|---|
+| 404 | `SIGNAL_NOT_FOUND` | 없는 기사 |
+| 409 | `SIGNAL_NOT_HOLDABLE` | 이미 보류 탭에 있는 기사 |
+
 ### 4.34 기사 묶기 — `POST /signals/{signalId}/merge`
 
 **기본 정보**
@@ -2098,7 +2129,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 |---|---|---|---|
 | tier | `now` | 지금 연락 | |
 | | `watch` | 지켜보기 | |
-| | `lowered` | 내려간 것 | 숨기지 않는다 |
+| | `lowered` | 보류 | 숨기지 않는다 |
 | loweredReason | `irrelevant` | 무관 | 4.9로 되돌릴 수 있다 |
 | | `alreadyOrdered` | 이미 발주됨 | |
 | | `postOpening` | 사후 기사 | 주제 유형이 운영·이용 |
@@ -2176,6 +2207,7 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | GET | `/signals/{signalId}/analysis` | 분석 상태 조회 |
 | POST | `/signals/{signalId}/restore` | 무관 되돌리기 |
 | PUT | `/signals/{signalId}/department` | 담당 부서 고쳐 적기 |
+| POST | `/signals/{signalId}/hold` | 담당자 보류 |
 | POST | `/signals/{signalId}/merge` | 같은 사건 기사 묶기 |
 | POST | `/signals/{signalId}/split` | 묶음에서 기사 빼기 |
 | POST | `/signals/{signalId}/claim` | 담당 지정(영업 건 생성) |
@@ -2227,6 +2259,7 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | `VERSION_CONFLICT` | 409 | 읽은 뒤 다른 요청이 먼저 고친 영업 건·문의. `details.currentVersion`(2.4 동시 수정) |
 | `SIGNAL_DUPLICATE` | 409 | 이미 등록된 기사 주소. `details.signalId` |
 | `SIGNAL_NOT_RESTORABLE` | 409 | 무관으로 내려간 기사가 아님 |
+| `SIGNAL_NOT_HOLDABLE` | 409 | 이미 보류 탭에 있는 기사를 보류(4.36) |
 | `SIGNAL_ALREADY_CLUSTERED` | 409 | 이미 같은 묶음인 기사를 묶음(4.34) |
 | `SIGNAL_NOT_CLUSTERED` | 409 | 묶이지 않은 기사를 묶음에서 뺌(4.35) |
 | `ORGANIZATION_NOT_IDENTIFIED` | 409 | 기관을 찾지 못한 기사에 부서를 적음(4.10) `초안` |
@@ -2285,3 +2318,4 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | 2026-12-17 | 사용자별 분당 상한 적용: 기사 넣기 5, 댓글 20, 문의 3(초안) | 이주한 |
 | 2026-12-18 | 중복 기사 묶음 추가: 피드 카드 `duplicates`, 기사 묶기(4.34), 묶음에서 빼기(4.35), 자동 묶기 기준(초안) | 이주한 |
 | 2026-12-18 | 회원가입(4.2) 추가. 일반 계정만 만들고 관리자 계정은 스크립트 유지 | 이주한 |
+| 2026-12-18 | 탭 이름 "내려간 것"을 "보류"로 변경(API 값 `lowered`는 유지), 담당자 보류(4.36)와 `loweredReason` `held` 추가, 다시 올리기(4.9) 대상에 `held` 추가 | 이주한 |

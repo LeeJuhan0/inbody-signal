@@ -24,13 +24,13 @@ class CommentNotFoundError(DomainError):
 
 
 class SignalNotRestorableError(DomainError):
-    """무관으로 내려간 기사가 아님, 409"""
+    """무관이나 담당자 보류가 아닌 기사, 409"""
 
     def __init__(self):
         super().__init__(
             status_code=status.HTTP_409_CONFLICT,
             code="SIGNAL_NOT_RESTORABLE",
-            message="무관으로 내려간 기사만 되돌릴 수 있습니다.",
+            message="무관이거나 담당자가 보류한 기사만 다시 올릴 수 있습니다.",
         )
 
 
@@ -96,4 +96,15 @@ class SignalNotClusteredError(DomainError):
             status_code=status.HTTP_409_CONFLICT,
             code="SIGNAL_NOT_CLUSTERED",
             message="다른 기사와 묶이지 않은 기사입니다.",
+        )
+
+
+class SignalNotHoldableError(DomainError):
+    """이미 보류 탭에 있는 기사를 보류, 409"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            code="SIGNAL_NOT_HOLDABLE",
+            message="이미 보류에 있는 기사입니다.",
         )

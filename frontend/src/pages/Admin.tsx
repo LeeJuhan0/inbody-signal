@@ -52,11 +52,11 @@ function Dashboard({ range }: { range: Range }) {
           <span className="sub">지금 연락</span>
           <strong>{overview.tierCounts.now}건</strong>
           <span className="caption">
-            지켜보기 {overview.tierCounts.watch}, 내려간 것 {overview.tierCounts.lowered}
+            지켜보기 {overview.tierCounts.watch}, 보류 {overview.tierCounts.lowered}
           </span>
         </div>
         <div className="stat">
-          <span className="sub">내려간 기사의 정확도</span>
+          <span className="sub">보류 기사의 정확도</span>
           <strong>{percent(evaluation.ruleFilter.loweredPrecision.value)}</strong>
           <span className="caption">
             {evaluation.ruleFilter.loweredPrecision.count} / {evaluation.ruleFilter.loweredPrecision.total}
@@ -93,7 +93,7 @@ function Dashboard({ range }: { range: Range }) {
               평가 사례 {evaluation.sampleSize}건 기준{evaluation.lowSample && ". 표본이 적어 참고용입니다"}
             </p>
             <dl className="chunks" style={{ borderTop: 0, paddingTop: 0, gridTemplateColumns: "1fr auto" }}>
-              <dt>내려간 기사의 정확도</dt>
+              <dt>보류 기사의 정확도</dt>
               <dd>{ratio(evaluation.ruleFilter.loweredPrecision)}</dd>
               <dt>발주 사례의 공고 포착</dt>
               <dd>{ratio(evaluation.ruleFilter.procurementMatch.positiveFound)}</dd>
@@ -123,7 +123,7 @@ function Dashboard({ range }: { range: Range }) {
               <dd>{krw(impact.revenue.contractAmountKrw)}</dd>
             </dl>
             <p className="caption">
-              절약 시간은 내려간 기사 {impact.screening.loweredCount}건에 기사당 {impact.screening.assumptions.minutesPerArticle}분을 곱한 가정값입니다. 계약 금액은 서비스가 만든 매출이 아니라 담당자가 기록한 값입니다.
+              절약 시간은 보류 기사 {impact.screening.loweredCount}건에 기사당 {impact.screening.assumptions.minutesPerArticle}분을 곱한 가정값입니다. 계약 금액은 서비스가 만든 매출이 아니라 담당자가 기록한 값입니다.
             </p>
             <div className="bars">
               {impact.revenue.byMonth.map((month) => (

@@ -78,8 +78,8 @@ export function Inquiry() {
             <p className="mid">조달 대조 결과와 개소 예정 시점으로 정합니다. 발주 가능성 점수가 아닙니다.</p>
           </div>
           <div className="stack tight" style={{ fontSize: 13 }}>
-            <strong>기사가 내려간 것으로 분류됐는데 관련이 있어요</strong>
-            <p className="mid">피드의 내려간 것 탭에서 다시 올리기를 누르면 지켜보기로 돌아옵니다.</p>
+            <strong>기사가 보류로 분류됐는데 관련이 있어요</strong>
+            <p className="mid">피드의 보류 탭에서 다시 올리기를 누르면 지켜보기로 돌아옵니다.</p>
           </div>
           <div className="stack tight" style={{ fontSize: 13 }}>
             <strong>결과를 잘못 기록했어요</strong>

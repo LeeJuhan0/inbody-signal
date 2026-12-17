@@ -29,6 +29,7 @@ from app.signals.exceptions import (
     SignalAlreadyClusteredError,
     SignalDuplicateError,
     SignalNotClusteredError,
+    SignalNotHoldableError,
     SignalNotRestorableError,
 )
 from app.signals.models import Comment, Signal, SignalEval, SignalMark, TierJudgment
@@ -72,7 +73,7 @@ async def list_feed(session: AsyncSession, user_id: UUID, tier: Tier, facility_t
     today = clock.today_kst()
     now_window_months = get_settings().now_window_months
     signals = await repository.list_analyzed_signals(session, facility_type)
-    judged = [(signal, signal.judge_tier(today, now_window_months)) for signal in signals]
+    judged = [(signal, signal.judge_feed_tier(today, now_window_months)) for signal in signals]
     clusters: dict[UUID, list[tuple[Signal, TierJudgment]]] = {}
     for pair in judged:
         clusters.setdefault(pair[0].cluster_id, []).append(pair)
@@ -158,7 +159,7 @@ async def get_signal_detail(session: AsyncSession, user_id: UUID, signal_id: UUI
     """펼친 카드 한 장, 근거와 유심히 볼 부분과 참고 사례"""
     today = clock.today_kst()
     signal = await repository.get_analyzed_signal(session, signal_id)
-    judgment = signal.judge_tier(today, get_settings().now_window_months)
+    judgment = signal.judge_feed_tier(today, get_settings().now_window_months)
     card = (await _cards(session, user_id, [(signal, judgment)], today))[0]
     cases = await repository.list_similar_cases(session, signal.id)
     return SignalDetailOut(
@@ -267,19 +268,36 @@ async def delete_comment(session: AsyncSession, user_id: UUID, comment_id: UUID)
 
 
 async def restore_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> RestoreOut:
-    """무관으로 내려간 기사를 되돌려 다시 판정"""
+    """무관이나 담당자 보류를 되돌려 다시 판정"""
     today = clock.today_kst()
     now_window_months = get_settings().now_window_months
     signal = await repository.get_signal_for_update(session, signal_id)
-    if signal.judge_tier(today, now_window_months).lowered_reason != LoweredReason.IRRELEVANT:
+    reason = signal.judge_feed_tier(today, now_window_months).lowered_reason
+    if reason not in (LoweredReason.IRRELEVANT, LoweredReason.HELD):
         raise SignalNotRestorableError()
 
-    await repository.save_restore(session, signal, user_id)
-    judgment = signal.judge_tier(today, now_window_months)
+    if reason == LoweredReason.HELD:
+        await repository.delete_hold(session, signal)
+    else:
+        await repository.save_restore(session, signal, user_id)
+    judgment = signal.judge_feed_tier(today, now_window_months)
     return RestoreOut(
         signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
     )
 
+
+
+async def hold_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> RestoreOut:
+    """지금 연락이나 지켜보기의 기사를 담당자가 보류로"""
+    signal = await repository.get_signal_for_update(session, signal_id)
+    if signal.judge_feed_tier(clock.today_kst(), get_settings().now_window_months).tier == Tier.LOWERED:
+        raise SignalNotHoldableError()
+
+    await repository.save_hold(session, signal, await auth_repository.get_user(session, user_id))
+    judgment = signal.judge_feed_tier(clock.today_kst(), get_settings().now_window_months)
+    return RestoreOut(
+        signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
+    )
 
 
 async def update_department(
@@ -324,7 +342,7 @@ async def split_cluster(session: AsyncSession, signal_id: UUID) -> ClusterOut:
 
 def _representative_key(pair: tuple[Signal, TierJudgment]) -> Any:
     """묶음 안에서 카드로 보일 기사를 고르는 순서"""
-    return utils.representative_key(pair[0].deal is not None, pair[1].tier, _feed_sort_key(pair))
+    return utils.representative_key(pair[0].hold is not None, pair[0].deal is not None, pair[1].tier, _feed_sort_key(pair))
 
 
 def _feed_sort_key(pair: tuple[Signal, TierJudgment]) -> Any:
