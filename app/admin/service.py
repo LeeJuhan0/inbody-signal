@@ -1,15 +1,30 @@
+from collections import Counter, defaultdict
+from datetime import date, timedelta
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.admin.schemas import InquiryDetailOut, InquiryListItemOut, InquiryUpdateRequest
+from app.admin import repository
+from app.admin.exceptions import InvalidPeriodError
+from app.admin.models import DailySignalStat, DailyUserStat
+from app.admin.schemas import (
+    InquiryDetailOut,
+    InquiryListItemOut,
+    InquiryUpdateRequest,
+    OverviewOut,
+    OverviewTierCountsOut,
+    PeriodOut,
+)
 from app.auth import repository as auth_repository
 from app.core import clock
+from app.core.config import get_settings
 from app.core.schemas import ListData, PageOut, UserRefOut
 from app.inquiries import repository as inquiries_repository
 from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.models import Inquiry
 from app.signals import utils as signals_utils
+from app.signals.enums import LoweredReason, Tier
+from app.signals.models import Signal
 
 
 def list_inquiries(
@@ -72,4 +87,88 @@ def _inquiry_out(session: Session, inquiry: Inquiry) -> InquiryDetailOut:
         admin_note=inquiry.admin_note,
         answered_at=inquiry.answered_at,
         answered_by=UserRefOut(user_id=answerer.id, name=answerer.name) if answerer else None,
+    )
+
+
+_DEFAULT_PERIOD_DAYS = 90
+_TIER_COLUMNS = {
+    (Tier.NOW, None): "now_count",
+    (Tier.WATCH, None): "watch_count",
+    (Tier.LOWERED, LoweredReason.IRRELEVANT): "lowered_irrelevant_count",
+    (Tier.LOWERED, LoweredReason.ALREADY_ORDERED): "lowered_ordered_count",
+    (Tier.LOWERED, LoweredReason.POST_OPENING): "lowered_post_count",
+}
+
+
+def aggregate_stats(session: Session, days: int) -> int:
+    """오늘까지 최근 며칠의 일별 통계를 다시 계산"""
+    last_day = clock.today_kst()
+    first_day = last_day - timedelta(days=days - 1)
+    start = clock.kst_day_start(first_day)
+    end = clock.kst_day_start(last_day + timedelta(days=1))
+
+    signal_counts: dict[date, Counter[str]] = defaultdict(Counter)
+    for signal in repository.list_signals_created(session, start, end):
+        day = clock.kst_date(signal.created_at)
+        signal_counts[day]["collected_count"] += 1
+        signal_counts[day][_TIER_COLUMNS[_first_judgment(signal, day)]] += 1
+    for restored_at in repository.list_restore_times(session, start, end):
+        signal_counts[clock.kst_date(restored_at)]["restored_count"] += 1
+    for asked_at in repository.list_inquiry_times(session, start, end):
+        signal_counts[clock.kst_date(asked_at)]["inquiry_count"] += 1
+
+    user_counts: dict[tuple[date, UUID], Counter[str]] = defaultdict(Counter)
+    for owner_id, claimed_at in repository.list_claims(session, start, end):
+        user_counts[clock.kst_date(claimed_at), owner_id]["claimed_count"] += 1
+    for user_id, changed_at in repository.list_stage_changes(session, start, end):
+        user_counts[clock.kst_date(changed_at), user_id]["stage_change_count"] += 1
+    for owner_id, closed_at, is_won, amount in repository.list_closings(session, start, end):
+        counts = user_counts[clock.kst_date(closed_at), owner_id]
+        counts["closed_count"] += 1
+        counts["won_count"] += int(is_won)
+        counts["contract_amount_krw"] += (amount or 0) if is_won else 0
+
+    all_days = [first_day + timedelta(days=offset) for offset in range(days)]
+    repository.replace_stats(
+        session,
+        first_day,
+        last_day,
+        [DailySignalStat(stat_date=day, **signal_counts[day]) for day in all_days],
+        [DailyUserStat(stat_date=day, user_id=user_id, **counts) for (day, user_id), counts in user_counts.items()],
+    )
+    return days
+
+
+def _first_judgment(signal: Signal, created_day: date) -> tuple[Tier, LoweredReason | None]:
+    """올라온 당시에 가까운 판정, 맡은 건은 지정 직전 값"""
+    if signal.deal is not None and signal.deal.claimed_tier is not None:
+        return signal.deal.claimed_tier, signal.deal.claimed_lowered_reason
+    judgment = signal.judge_tier(created_day, get_settings().now_window_months)
+    return judgment.tier, judgment.lowered_reason
+
+
+def resolve_period(first_day: date | None, last_day: date | None) -> tuple[date, date]:
+    """빈 쪽을 기본 90일로 채우고 순서 확인"""
+    last = last_day or clock.today_kst()
+    first = first_day or last - timedelta(days=_DEFAULT_PERIOD_DAYS - 1)
+    if first > last:
+        raise InvalidPeriodError()
+    return first, last
+
+
+def get_overview(session: Session, first_day: date | None, last_day: date | None) -> OverviewOut:
+    """기간의 일별 통계를 더한 대시보드 머리 숫자"""
+    first, last = resolve_period(first_day, last_day)
+    collected, now, watch, lowered = repository.sum_signal_stats(session, first, last)
+    claimed, closed, won, amount = repository.sum_user_stats(session, first, last)
+    return OverviewOut(
+        period=PeriodOut(from_=first, to=last),
+        stats_updated_at=repository.get_stats_updated_at(session),
+        collected_count=collected,
+        tier_counts=OverviewTierCountsOut(now=now, watch=watch, lowered=lowered),
+        claimed_count=claimed,
+        closed_count=closed,
+        open_inquiry_count=repository.count_open_inquiries(session),
+        won_count=won,
+        contract_amount_krw=amount,
     )
