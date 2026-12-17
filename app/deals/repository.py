@@ -11,7 +11,7 @@ from app.deals.models import Deal, DealResult, DealStageHistory
 from app.signals.enums import LoweredReason, Tier
 from app.signals.models import Signal, SignalAnalysis
 
-type DealRow = tuple[Deal, Signal, str | None]
+type DealRow = tuple[Deal, Signal, SignalAnalysis | None]
 
 
 def save_deal(
@@ -93,9 +93,9 @@ def _with_filters[T: tuple](
 
 
 def _deal_rows() -> Select[DealRow]:
-    """영업 건과 원 기사, 기관 이름을 함께 읽는 조회"""
+    """영업 건과 원 기사, 분석 값을 함께 읽는 조회"""
     return (
-        select(Deal, Signal, SignalAnalysis.org_name)
+        select(Deal, Signal, SignalAnalysis)
         .join(Signal, Signal.id == Deal.signal_id)
         .outerjoin(SignalAnalysis, SignalAnalysis.signal_id == Signal.id)
         .options(joinedload(Deal.owner), joinedload(Deal.result))
@@ -113,7 +113,7 @@ def list_deals(
     """조건에 맞는 영업 건을 최근 수정순으로 한 페이지"""
     statement = _with_filters(_deal_rows(), owner_id, stage, is_closed)
     statement = statement.order_by(Deal.updated_at.desc(), Deal.id.desc()).offset(offset).limit(limit)
-    return [(deal, signal, org_name) for deal, signal, org_name in session.execute(statement)]
+    return [(deal, signal, analysis) for deal, signal, analysis in session.execute(statement)]
 
 
 def count_deals(session: Session, owner_id: UUID | None, stage: DealStage | None, is_closed: bool | None) -> int:
@@ -128,3 +128,14 @@ def get_deal_row(session: Session, deal_id: UUID) -> DealRow:
     if row is None:
         raise DealNotFoundError()
     return row[0], row[1], row[2]
+
+
+def count_won_deals(session: Session, owner_id: UUID) -> int:
+    """담당자가 인바디 수주로 끝낸 영업 건 수"""
+    statement = (
+        select(func.count())
+        .select_from(Deal)
+        .join(DealResult, DealResult.deal_id == Deal.id)
+        .where(Deal.owner_id == owner_id, DealResult.inbody_won.is_(True))
+    )
+    return session.scalar(statement) or 0
