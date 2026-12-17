@@ -7,6 +7,8 @@ from app.core.schemas import ApiResponse, ListData
 from app.signals import service
 from app.signals.enums import Tier
 from app.signals.schemas import (
+    CaseOut,
+    SignalDetailOut,
     CommentOut,
     CommentRequest,
     DepartmentRequest,
@@ -89,3 +91,22 @@ def update_department(
 ) -> ApiResponse[DepartmentUpdateOut]:
     """담당자가 확인한 부서 고쳐 적기"""
     return ApiResponse(trace_id=trace_id, data=service.update_department(session, user_id, signal_id, request_body))
+
+
+@router.get("/signals/{signal_id}", response_model=ApiResponse[SignalDetailOut])
+def get_signal_detail(
+    signal_id: UUID,
+    session: deps.DbSession,
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[SignalDetailOut]:
+    """펼친 카드 한 장 조회"""
+    return ApiResponse(trace_id=trace_id, data=service.get_signal_detail(session, user_id, signal_id))
+
+
+@router.get("/cases/{case_id}", response_model=ApiResponse[CaseOut], dependencies=[Depends(deps.get_current_user_id)])
+def get_case(
+    case_id: UUID, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
+) -> ApiResponse[CaseOut]:
+    """참고 사례 한 건 조회"""
+    return ApiResponse(trace_id=trace_id, data=service.get_case(session, case_id))
