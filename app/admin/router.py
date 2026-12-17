@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 from uuid import UUID
 
@@ -5,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app import deps
 from app.admin import service
-from app.admin.schemas import InquiryDetailOut, InquiryListItemOut, InquiryUpdateRequest
+from app.admin.schemas import InquiryDetailOut, InquiryListItemOut, InquiryUpdateRequest, OverviewOut
 from app.core.schemas import ApiResponse, ListData
 from app.inquiries.enums import InquiryStatus, InquiryType
 
@@ -46,3 +47,14 @@ def update_inquiry(
 ) -> ApiResponse[InquiryDetailOut]:
     """문의 처리 상태와 내부 메모 수정"""
     return ApiResponse(trace_id=trace_id, data=service.update_inquiry(session, admin_id, inquiry_id, request_body))
+
+
+@router.get("/overview", response_model=ApiResponse[OverviewOut])
+def get_overview(
+    session: deps.DbSession,
+    first_day: date | None = Query(default=None, alias="from"),
+    last_day: date | None = Query(default=None, alias="to"),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[OverviewOut]:
+    """대시보드 머리 숫자"""
+    return ApiResponse(trace_id=trace_id, data=service.get_overview(session, first_day, last_day))
