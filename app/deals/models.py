@@ -27,6 +27,7 @@ class Deal(Base):
     contact_phone: Mapped[str | None] = mapped_column(String(30))
 
     owner: Mapped[User] = relationship(lazy="raise")
+    result: Mapped["DealResult | None"] = relationship(lazy="raise")
 
 
 class DealStageHistory(Base):
