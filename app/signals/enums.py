@@ -55,3 +55,30 @@ class NegReason(StrEnum):
     POST_OPENING = "post_opening"
     NO_NOTICE = "no_notice"
     ITEM_MISMATCH = "item_mismatch"
+
+
+class CaseOutcome(StrEnum):
+    """참고 사례의 결과 다섯 가지"""
+
+    ORDERED = "ordered"
+    POST_OPENING = "post_opening"
+    NO_NOTICE = "no_notice"
+    ITEM_MISMATCH = "item_mismatch"
+    IRRELEVANT = "irrelevant"
+
+
+class WinnerType(StrEnum):
+    """공고의 수주 결과 네 가지"""
+
+    INBODY = "inbody"
+    OTHER_BRAND_CONFIRMED = "other_brand_confirmed"
+    OTHER_VENDOR_BRAND_UNKNOWN = "other_vendor_brand_unknown"
+    FAILED_BID = "failed_bid"
+
+
+class WatchPointType(StrEnum):
+    """유심히 볼 부분의 종류"""
+
+    EMPTY_CHUNK = "empty_chunk"
+    NEGATIVE_NEIGHBOR = "negative_neighbor"
+    IRRELEVANT = "irrelevant"
