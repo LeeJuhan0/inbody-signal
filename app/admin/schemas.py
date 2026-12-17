@@ -1,8 +1,8 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from app.core.schemas import CamelModel, UserRefOut
 from app.inquiries.enums import InquiryStatus, InquiryType
@@ -46,3 +46,32 @@ class InquiryUpdateRequest(CamelModel):
         if self.status is None and "admin_note" not in self.model_fields_set:
             raise ValueError("바꿀 값이 없습니다")
         return self
+
+
+class PeriodOut(CamelModel):
+    """집계에 실제로 쓴 기간, 양 끝 포함"""
+
+    from_: date = Field(serialization_alias="from")
+    to: date
+
+
+class OverviewTierCountsOut(CamelModel):
+    """올라온 당시 판정으로 나눈 기사 수"""
+
+    now: int
+    watch: int
+    lowered: int
+
+
+class OverviewOut(CamelModel):
+    """대시보드 맨 위의 숫자"""
+
+    period: PeriodOut
+    stats_updated_at: datetime | None
+    collected_count: int
+    tier_counts: OverviewTierCountsOut
+    claimed_count: int
+    closed_count: int
+    open_inquiry_count: int
+    won_count: int
+    contract_amount_krw: int
