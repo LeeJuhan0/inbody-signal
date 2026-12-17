@@ -11,7 +11,7 @@ from app.auth.models import User
 from app.bids.models import BidNotice
 from app.deals.models import Deal
 from app.signals import utils
-from app.signals.enums import AnalysisStatus, Tier
+from app.signals.enums import AnalysisStatus, ClusterAction, Tier
 from app.signals.exceptions import CaseNotFoundError, CommentNotFoundError, SignalNotFoundError
 from app.signals.models import (
     Comment,
@@ -19,6 +19,7 @@ from app.signals.models import (
     SignalAnalysis,
     SignalAnalysisHistory,
     SignalChunk,
+    SignalClusterEdit,
     SignalEval,
     SignalMark,
     SignalOverride,
@@ -413,4 +414,11 @@ async def list_cluster_members(session: AsyncSession, cluster_ids: list[UUID]) -
 async def move_cluster(session: AsyncSession, cluster_id: UUID, target_cluster_id: UUID) -> None:
     """한 묶음의 기사를 모두 다른 묶음으로 옮김"""
     await session.execute(update(Signal).where(Signal.cluster_id == cluster_id).values(cluster_id=target_cluster_id))
+    return None
+
+
+async def save_cluster_edit(session: AsyncSession, signal_id: UUID, user_id: UUID | None, action: ClusterAction) -> None:
+    """기사가 묶이거나 빠진 기록 저장"""
+    session.add(SignalClusterEdit(signal_id=signal_id, user_id=user_id, action=action))
+    await session.flush()
     return None
