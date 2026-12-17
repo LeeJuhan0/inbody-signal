@@ -17,10 +17,16 @@ from app.organizations import utils as organizations_utils
 from app.organizations.enums import DepartmentSource
 from app.organizations.models import OrganizationDepartment
 from app.signals import repository, utils
-from app.signals.enums import LoweredReason, Tier
+from app.signals.enums import CaseOutcome, LoweredReason, Tier, WatchPointType
 from app.signals.exceptions import OrganizationNotIdentifiedError, SignalNotRestorableError
-from app.signals.models import Comment, Signal, SignalMark, TierJudgment
+from app.signals.models import Comment, Signal, SignalEval, SignalMark, TierJudgment
 from app.signals.schemas import (
+    CaseOut,
+    CaseResultOut,
+    HighlightOut,
+    SignalDetailOut,
+    SimilarCaseOut,
+    WatchPointOut,
     ChunksOut,
     CommentOut,
     CommentRequest,
@@ -50,6 +56,20 @@ def list_feed(session: Session, user_id: UUID, tier: Tier, facility_type: str | 
     )
     on_page = in_tab[(page - 1) * size : page * size]
 
+    items = _cards(session, user_id, on_page, today)
+    return FeedData(
+        counts=TierCountsOut(now=counts[Tier.NOW], watch=counts[Tier.WATCH], lowered=counts[Tier.LOWERED]),
+        items=items,
+        page=PageOut(
+            page=page, size=size, total_items=len(in_tab), total_pages=utils.total_pages(len(in_tab), size)
+        ),
+    )
+
+
+def _cards(
+    session: Session, user_id: UUID, on_page: list[tuple[Signal, TierJudgment]], today: date
+) -> list[SignalCardOut]:
+    """판정된 기사들의 카드, 딸린 값은 묶어서 조회"""
     signal_ids = [signal.id for signal, _ in on_page]
     comment_counts = repository.count_comments(session, signal_ids)
     marks = {mark.signal_id: mark for mark in repository.list_marks(session, user_id, signal_ids)}
@@ -66,7 +86,7 @@ def list_feed(session: Session, user_id: UUID, tier: Tier, facility_type: str | 
     ] + [department.source_bid_notice_no for department in departments if department.source_bid_notice_no]
     notices = {notice.bid_notice_no: notice for notice in bids_repository.list_notices(session, notice_nos)}
 
-    items = [
+    return [
         SignalCardOut(
             id=signal.id,
             title=signal.title,
@@ -94,12 +114,92 @@ def list_feed(session: Session, user_id: UUID, tier: Tier, facility_type: str | 
         )
         for signal, judgment in on_page
     ]
-    return FeedData(
-        counts=TierCountsOut(now=counts[Tier.NOW], watch=counts[Tier.WATCH], lowered=counts[Tier.LOWERED]),
-        items=items,
-        page=PageOut(
-            page=page, size=size, total_items=len(in_tab), total_pages=utils.total_pages(len(in_tab), size)
-        ),
+
+
+_EMPTY_CHUNK_NAMES = {
+    "budget_amount": ("budgetAmount", "사업비가"),
+    "budget_stage": ("budgetStage", "예산 단계가"),
+    "need": ("need", "도입 필요성이"),
+    "timeline": ("timeline", "일정이"),
+}
+
+
+def get_signal_detail(session: Session, user_id: UUID, signal_id: UUID) -> SignalDetailOut:
+    """펼친 카드 한 장, 근거와 유심히 볼 부분과 참고 사례"""
+    today = clock.today_kst()
+    signal = repository.get_analyzed_signal(session, signal_id)
+    judgment = signal.judge_tier(today, get_settings().now_window_months)
+    card = _cards(session, user_id, [(signal, judgment)], today)[0]
+    cases = repository.list_similar_cases(session, signal.id)
+    return SignalDetailOut(
+        **dict(card),
+        evidence_sentence=signal.analysis.evidence_sentence if signal.analysis else None,
+        keywords=(signal.analysis.keywords if signal.analysis else None) or [],
+        watch_points=_watch_points(card, judgment, [signal_eval for signal_eval, _ in cases]),
+        similar_cases=[
+            SimilarCaseOut(
+                case_id=signal_eval.id,
+                title=signal_eval.article_title,
+                org_name=signal_eval.org_name,
+                published_at=signal_eval.published_at,
+                outcome=utils.case_outcome(signal_eval.label, signal_eval.neg_reason),
+                notice_date=signal_eval.notice_date,
+                lead_days=utils.lead_days(signal_eval.published_at, signal_eval.notice_date),
+                budget_krw=notice.budget_krw if notice else None,
+            )
+            for signal_eval, notice in cases
+        ],
+    )
+
+
+def _watch_points(card: SignalCardOut, judgment: TierJudgment, cases: list[SignalEval]) -> list[WatchPointOut]:
+    """빈 칸, 음성 이웃, 무관 판정 순 알릴 점"""
+    points = [
+        WatchPointOut(type=WatchPointType.EMPTY_CHUNK, slot=slot, message=f"{subject} 기사에 없습니다. 기관에 확인하세요.")
+        for field, (slot, subject) in _EMPTY_CHUNK_NAMES.items()
+        if getattr(card.chunks, field) is None
+    ]
+    nearest_outcome = utils.case_outcome(cases[0].label, cases[0].neg_reason) if cases else None
+    if nearest_outcome in (CaseOutcome.POST_OPENING, CaseOutcome.NO_NOTICE, CaseOutcome.ITEM_MISMATCH):
+        message = f"가장 비슷한 사례 \"{cases[0].article_title}\"의 결과는 {utils.OUTCOME_LABELS[nearest_outcome]}입니다."
+        points.append(WatchPointOut(type=WatchPointType.NEGATIVE_NEIGHBOR, slot=None, message=message))
+    if judgment.lowered_reason == LoweredReason.IRRELEVANT:
+        points.append(WatchPointOut(type=WatchPointType.IRRELEVANT, slot=None, message="주제 유형이 기타입니다."))
+    return points
+
+
+def get_case(session: Session, case_id: UUID) -> CaseOut:
+    """참고 사례의 저장된 본문과 결과"""
+    signal_eval, signal, notice = repository.get_case(session, case_id)
+    body = signal.body if signal else None
+    slot_texts = {chunk.slot: chunk.text for chunk in repository.list_eval_chunks(session, signal_eval.id)}
+    days = utils.lead_days(signal_eval.published_at, signal_eval.notice_date)
+    result = None
+    if signal_eval.bid_notice_no is not None:
+        result = CaseResultOut(
+            notice_no=signal_eval.bid_notice_no,
+            notice_title=notice.title if notice else None,
+            notice_date=signal_eval.notice_date,
+            budget_krw=notice.budget_krw if notice else None,
+            winner_type=utils.winner_type(signal_eval.win_result),
+        )
+    return CaseOut(
+        case_id=signal_eval.id,
+        title=signal_eval.article_title,
+        publisher=signal.publisher if signal else None,
+        published_at=signal_eval.published_at,
+        org_name=signal_eval.org_name,
+        facility_type=signal_eval.facility_type,
+        outcome=utils.case_outcome(signal_eval.label, signal_eval.neg_reason),
+        article_url=signal_eval.article_url,
+        body=body,
+        highlights=[
+            HighlightOut(slot=_EMPTY_CHUNK_NAMES[slot][0], start=start, end=end)
+            for slot, start, end in utils.find_highlights(body, slot_texts)
+            if slot in _EMPTY_CHUNK_NAMES
+        ],
+        result=result,
+        notes=[f"기사에서 공고까지 {days}일 걸렸다."] if days is not None else [],
     )
 
 
