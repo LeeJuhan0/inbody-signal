@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from app import deps
 from app.admin import service
 from app.admin.schemas import (
+    EvaluationOut,
     ImpactOut,
     InquiryDetailOut,
     InquiryListItemOut,
@@ -14,6 +15,7 @@ from app.admin.schemas import (
     OverviewOut,
     RepDealsOut,
     RepsOut,
+    RuleErrorsOut,
 )
 from app.core.schemas import ApiResponse, ListData
 from app.inquiries.enums import InquiryStatus, InquiryType
@@ -100,3 +102,27 @@ def get_impact(
 ) -> ApiResponse[ImpactOut]:
     """효과 지표 세 묶음"""
     return ApiResponse(trace_id=trace_id, data=service.get_impact(session, first_day, last_day))
+
+
+@router.get("/evaluation", response_model=ApiResponse[EvaluationOut])
+def get_evaluation(
+    session: deps.DbSession,
+    first_day: date | None = Query(default=None, alias="from"),
+    last_day: date | None = Query(default=None, alias="to"),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[EvaluationOut]:
+    """판정 품질 지표"""
+    return ApiResponse(trace_id=trace_id, data=service.get_evaluation(session, first_day, last_day))
+
+
+@router.get("/evaluation/errors", response_model=ApiResponse[RuleErrorsOut])
+def list_rule_errors(
+    session: deps.DbSession,
+    first_day: date | None = Query(default=None, alias="from"),
+    last_day: date | None = Query(default=None, alias="to"),
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[RuleErrorsOut]:
+    """규칙이 틀린 기사 목록"""
+    return ApiResponse(trace_id=trace_id, data=service.list_rule_errors(session, first_day, last_day, page, size))

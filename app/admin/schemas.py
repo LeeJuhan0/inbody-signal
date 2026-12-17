@@ -4,9 +4,11 @@ from uuid import UUID
 
 from pydantic import Field, StringConstraints, model_validator
 
+from app.admin.enums import RuleErrorType
 from app.core.schemas import CamelModel, CamelValue, PageOut, UserRefOut
 from app.deals.enums import OrgPurchased, PurchaseRoute
 from app.inquiries.enums import InquiryStatus, InquiryType
+from app.signals.enums import EvalLabel, TopicType
 
 
 class InquiryListItemOut(CamelModel):
@@ -209,3 +211,114 @@ class ImpactOut(CamelModel):
     lead_time: LeadTimeOut
     screening: ScreeningOut
     revenue: RevenueOut
+
+
+class MissedPreArticlesOut(CamelModel):
+    """양성인데 내려간 기사"""
+
+    count: int
+    case_ids: list[UUID]
+
+
+class ProcurementMatchOut(CamelModel):
+    """조달 대조가 맞힌 비율 두 가지"""
+
+    positive_found: RatioOut
+    post_opening_already_ordered: RatioOut
+
+
+class TopicLabelCountsOut(CamelModel):
+    """주제 유형 하나의 라벨별 건수"""
+
+    topic_type: TopicType
+    positive: int
+    negative: int
+    irrelevant: int
+
+
+class RuleFilterOut(CamelModel):
+    """서비스 판정 규칙의 품질"""
+
+    lowered_precision: RatioOut
+    missed_pre_articles: MissedPreArticlesOut
+    procurement_match: ProcurementMatchOut
+    restore_count: int
+    topic_type_by_label: list[TopicLabelCountsOut]
+
+
+class SimilarityRunOut(CamelModel):
+    """유사도 평가 실행 한 번"""
+
+    evaluated_at: date
+    embedding_model: str
+    n_train: int
+    n_test: int
+    accuracy: float | None
+    positive_precision: float | None
+    positive_recall: float | None
+    irrelevant_recall: float | None
+
+
+class SimilarityOut(CamelModel):
+    """참고 사례 유사도의 평가, 판정에는 쓰지 않음"""
+
+    pre_article_auc: float | None
+    runs: list[SimilarityRunOut]
+
+
+class LabelCountsOut(CamelModel):
+    """평가 데이터의 라벨별 건수"""
+
+    positive: int
+    negative: int
+    irrelevant: int
+
+
+class NegativeReasonCountsOut(CamelModel):
+    """음성의 사유별 건수"""
+
+    post_opening: int
+    no_notice: int
+    item_mismatch: int
+
+
+class DatasetOut(CamelModel):
+    """기간 안의 평가 데이터 현황"""
+
+    total: int
+    by_label: LabelCountsOut
+    negative_by_reason: NegativeReasonCountsOut
+    fed_back_rows: int
+
+
+class EvaluationOut(CamelModel):
+    """판정 품질 지표"""
+
+    period: PeriodOut
+    sample_size: int
+    low_sample: bool
+    rule_filter: RuleFilterOut
+    similarity: SimilarityOut
+    dataset: DatasetOut
+
+
+class RuleErrorOut(CamelModel):
+    """규칙이 틀린 기사 한 줄"""
+
+    error_type: Annotated[RuleErrorType, CamelValue]
+    case_id: UUID
+    title: str
+    label: EvalLabel
+    expected: str
+    actual: str
+    reason: str
+
+
+class RuleErrorsOut(CamelModel):
+    """규칙이 틀린 기사 한 페이지"""
+
+    period: PeriodOut
+    sample_size: int
+    low_sample: bool
+    items: list[RuleErrorOut]
+    page: PageOut

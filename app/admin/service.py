@@ -5,21 +5,27 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.admin import repository
+from app.admin import repository, utils
 from app.admin.exceptions import InvalidPeriodError
-from app.admin.models import DailySignalStat, DailyUserStat
+from app.admin.models import DailySignalStat, DailyUserStat, EvalFact
 from app.admin.schemas import (
     InquiryDetailOut,
     InquiryListItemOut,
     AssumptionsOut,
+    DatasetOut,
+    EvaluationOut,
     FacilityRevenueOut,
     ImpactOut,
     InquiryUpdateRequest,
+    LabelCountsOut,
     LeadTimeOut,
+    MissedPreArticlesOut,
     MonthRevenueOut,
+    NegativeReasonCountsOut,
     OverviewOut,
     OverviewTierCountsOut,
     PeriodOut,
+    ProcurementMatchOut,
     RatioOut,
     RepDealOut,
     RepDealsOut,
@@ -27,20 +33,27 @@ from app.admin.schemas import (
     RepsOut,
     ResultSummaryOut,
     RevenueOut,
+    RuleErrorOut,
+    RuleErrorsOut,
+    RuleFilterOut,
     ScreeningOut,
+    SimilarityOut,
+    SimilarityRunOut,
     StageDatesOut,
+    TopicLabelCountsOut,
 )
 from app.auth import repository as auth_repository
 from app.core import clock
 from app.core.config import get_settings
+from app.bids.enums import ProcurementStatus
 from app.core.schemas import ListData, PageOut, UserRefOut
 from app.deals.enums import DealStage
 from app.inquiries import repository as inquiries_repository
 from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.models import Inquiry
 from app.signals import utils as signals_utils
-from app.signals.enums import LoweredReason, Tier
-from app.signals.models import Signal
+from app.signals.enums import EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
+from app.signals.models import Signal, SignalEval
 
 
 def list_inquiries(
@@ -334,5 +347,148 @@ def get_impact(session: Session, first_day: date | None, last_day: date | None) 
                 MonthRevenueOut(month=month, won_count=len(amounts), contract_amount_krw=sum(amounts))
                 for month, amounts in sorted(by_month.items())
             ],
+        ),
+    )
+
+
+_SIMILARITY_RUN_LIMIT = 10
+
+
+def _resolve_year_period(first_day: date | None, last_day: date | None) -> tuple[date, date]:
+    """빈 쪽을 최근 1년으로 채우고 순서 확인"""
+    last = last_day or clock.today_kst()
+    return resolve_period(first_day or signals_utils.add_months(last, -12) + timedelta(days=1), last)
+
+
+def _eval_facts(session: Session, first: date, last: date) -> list[EvalFact]:
+    """기간에 결과가 확정된 평가 행의 판정 품질용 값"""
+    return [
+        EvalFact(
+            case_id=row.id,
+            title=row.article_title,
+            published_at=row.published_at,
+            label=row.label,
+            neg_reason=row.neg_reason,
+            predicted_tier=row.predicted_tier,
+            predicted_lowered_reason=row.predicted_lowered_reason,
+            procurement_status=row.procurement_status,
+        )
+        for row in repository.list_evals_confirmed(session, first, last)
+    ]
+
+
+def _ratio_out(count: int, total: int) -> RatioOut:
+    """분자와 분모와 그 비율"""
+    return RatioOut(value=utils.ratio(count, total), count=count, total=total)
+
+
+def get_evaluation(session: Session, first_day: date | None, last_day: date | None) -> EvaluationOut:
+    """규칙 판정의 품질, 유사도 평가 기록, 평가 데이터 현황"""
+    first, last = _resolve_year_period(first_day, last_day)
+    rows = repository.list_evals_confirmed(session, first, last)
+    facts = _eval_facts(session, first, last)
+    lowered = [fact for fact in facts if fact.is_lowered]
+    positives = [fact for fact in facts if fact.label == EvalLabel.POSITIVE]
+    post_openings = [fact for fact in facts if fact.is_post_opening]
+    found = (ProcurementStatus.ALREADY_ORDERED, ProcurementStatus.NOTICE_POSTED)
+    restore_times = repository.list_restore_times(
+        session, clock.kst_day_start(first), clock.kst_day_start(last + timedelta(days=1))
+    )
+    labels = Counter(row.label for row in rows)
+    reasons = Counter(row.neg_reason for row in rows)
+    topic_labels = Counter((row.topic_type, row.label) for row in rows)
+    return EvaluationOut(
+        period=PeriodOut(from_=first, to=last),
+        sample_size=len(facts),
+        low_sample=len(facts) < utils.LOW_SAMPLE_SIZE,
+        rule_filter=RuleFilterOut(
+            lowered_precision=_ratio_out(sum(fact.should_be_lowered for fact in lowered), len(lowered)),
+            missed_pre_articles=MissedPreArticlesOut(
+                count=sum(fact.is_lowered for fact in positives),
+                case_ids=[fact.case_id for fact in positives if fact.is_lowered],
+            ),
+            procurement_match=ProcurementMatchOut(
+                positive_found=_ratio_out(sum(fact.procurement_status in found for fact in positives), len(positives)),
+                post_opening_already_ordered=_ratio_out(
+                    sum(fact.procurement_status == ProcurementStatus.ALREADY_ORDERED for fact in post_openings),
+                    len(post_openings),
+                ),
+            ),
+            restore_count=len(restore_times),
+            topic_type_by_label=[
+                TopicLabelCountsOut(
+                    topic_type=topic_type,
+                    positive=topic_labels[topic_type, EvalLabel.POSITIVE],
+                    negative=topic_labels[topic_type, EvalLabel.NEGATIVE],
+                    irrelevant=topic_labels[topic_type, EvalLabel.IRRELEVANT],
+                )
+                for topic_type in TopicType
+            ],
+        ),
+        similarity=SimilarityOut(
+            pre_article_auc=None,
+            runs=[
+                SimilarityRunOut(
+                    evaluated_at=clock.kst_date(run.evaluated_at),
+                    embedding_model=run.embedding_model,
+                    n_train=run.n_train,
+                    n_test=run.n_test,
+                    accuracy=run.accuracy,
+                    positive_precision=run.positive_precision,
+                    positive_recall=run.positive_recall,
+                    irrelevant_recall=run.irrelevant_recall,
+                )
+                for run in repository.list_recent_sim_evals(session, _SIMILARITY_RUN_LIMIT)
+            ],
+        ),
+        dataset=_dataset_out(rows, labels, reasons),
+    )
+
+
+def _dataset_out(
+    rows: list[SignalEval], labels: Counter[EvalLabel], reasons: Counter[NegReason | None]
+) -> DatasetOut:
+    """평가 데이터의 라벨별, 사유별, 환류 건수"""
+    return DatasetOut(
+        total=len(rows),
+        by_label=LabelCountsOut(
+            positive=labels[EvalLabel.POSITIVE],
+            negative=labels[EvalLabel.NEGATIVE],
+            irrelevant=labels[EvalLabel.IRRELEVANT],
+        ),
+        negative_by_reason=NegativeReasonCountsOut(
+            post_opening=reasons[NegReason.POST_OPENING],
+            no_notice=reasons[NegReason.NO_NOTICE],
+            item_mismatch=reasons[NegReason.ITEM_MISMATCH],
+        ),
+        fed_back_rows=sum(row.label_source == LabelSource.DEAL_RESULT for row in rows),
+    )
+
+
+def list_rule_errors(
+    session: Session, first_day: date | None, last_day: date | None, page: int, size: int
+) -> RuleErrorsOut:
+    """기간에 결과가 확정된 기사 중 규칙이 틀린 것 한 페이지"""
+    first, last = _resolve_year_period(first_day, last_day)
+    facts = _eval_facts(session, first, last)
+    errors = utils.find_rule_errors(facts)
+    return RuleErrorsOut(
+        period=PeriodOut(from_=first, to=last),
+        sample_size=len(facts),
+        low_sample=len(facts) < utils.LOW_SAMPLE_SIZE,
+        items=[
+            RuleErrorOut(
+                error_type=error.error_type,
+                case_id=error.fact.case_id,
+                title=error.fact.title,
+                label=error.fact.label,
+                expected=error.expected,
+                actual=error.actual,
+                reason=error.reason,
+            )
+            for error in errors[(page - 1) * size : page * size]
+        ],
+        page=PageOut(
+            page=page, size=size, total_items=len(errors), total_pages=signals_utils.total_pages(len(errors), size)
         ),
     )
