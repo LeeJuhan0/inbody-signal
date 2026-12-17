@@ -48,6 +48,7 @@ poetry run pytest
 | `DATABASE_POOL_SIZE` | DB 연결 풀 크기. 기본 5. 0 이면 풀을 쓰지 않는다(테스트) |
 | `AWS_REGION` | Bedrock 리전. 기본 `ap-northeast-2` |
 | `AWS_PROFILE` | 로컬에서 쓸 AWS 프로필 이름. 비우면 기본 자격 증명(서버의 역할)을 쓴다 |
+| `DATA_GO_KR_KEY` | 공공데이터포털 인증키(Decoding). 입찰공고 수집 스크립트만 쓴다 |
 | `BEDROCK_CLAUDE_MODEL` | 추출 모델 id. 기본 `global.anthropic.claude-sonnet-4-6` |
 | `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`, `JWT_KEY_ID` | Access 토큰 서명용 RSA 키 쌍(PEM)과 키 식별자. 테스트는 실행할 때마다 새로 만든다 |
 | `ALLOWED_ORIGINS` | 쿠키를 쓰는 API(재발급, 로그아웃)를 부를 수 있는 화면 주소. 쉼표로 구분 |
