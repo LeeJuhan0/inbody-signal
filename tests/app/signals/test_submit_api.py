@@ -235,3 +235,13 @@ def test_없는_기사의_분석_상태는_404이고_로그인이_없으면_401�
 
     assert (missing.status_code, missing.json()["error"]["code"]) == (404, "SIGNAL_NOT_FOUND")
     assert anonymous.status_code == 401
+
+
+def test_한_사용자가_1분에_기사를_5건_넘게_넣으면_429이다(client: TestClient, auth_headers: dict[str, str], analysis: dict[str, Any]):
+    for index in range(5):
+        client.post("/api/signals", json={"url": f"{_URL}{index}"}, headers=auth_headers)
+
+    limited = client.post("/api/signals", json={"url": f"{_URL}5"}, headers=auth_headers)
+
+    assert (limited.status_code, limited.json()["error"]["code"]) == (429, "RATE_LIMITED")
+    assert limited.headers["Retry-After"] == "60"
