@@ -24,6 +24,13 @@ def feed_sort_key(open_date: date | None, published_at: date, signal_id: UUID) -
     return open_date is None, open_date or date.max, -published_at.toordinal(), signal_id
 
 
+def representative_key(
+    has_owner: bool, tier: Tier, sort_key: tuple[bool, date, int, UUID]
+) -> tuple[bool, int, tuple[bool, date, int, UUID]]:
+    """묶음 대표 순서, 담당자 있는 기사와 높은 단계 먼저"""
+    return (not has_owner, list(Tier).index(tier), sort_key)
+
+
 def total_pages(total_items: int, size: int) -> int:
     """전체 항목 수로 페이지 수 계산"""
     return math.ceil(total_items / size)
@@ -132,6 +139,8 @@ ANALYSIS_STALE_MINUTES = 5
 NEWS_KEYWORDS = ("치유의 숲", "산림치유원", "건강생활지원센터", "주민건강센터", "체력인증센터", "헬스케어센터")
 _ARTICLE_URL = re.compile(r"https?://\S{1,990}")
 SIMILAR_CASE_WEIGHT = 0.2
+DUPLICATE_THRESHOLD = 0.6
+DUPLICATE_WINDOW_DAYS = 30
 _TEST_RATIO = 0.3
 _NEIGHBOR_COUNT = 3
 _SPACES = re.compile(r"\s+")
@@ -240,6 +249,23 @@ def rank_similar_cases(
         if vectors
     }
     return sorted(scores, key=lambda case_id: (-scores[case_id], case_id))[:limit]
+
+
+def nearest_duplicate(query: list[list[float]], candidates: Mapping[UUID, list[list[float]]]) -> UUID | None:
+    """중복 기준을 넘는 가장 비슷한 기사"""
+    scores = {
+        signal_id: _mutual_similarity(query, vectors) for signal_id, vectors in candidates.items() if query and vectors
+    }
+    best = max(scores, key=lambda signal_id: (scores[signal_id], signal_id), default=None)
+    return best if best is not None and scores[best] >= DUPLICATE_THRESHOLD else None
+
+
+def _mutual_similarity(left: list[list[float]], right: list[list[float]]) -> float:
+    """양방향 칸별 최대 코사인 평균 가운데 큰 값"""
+    dots = [[_dot(vector, other) for other in right] for vector in left]
+    forward = sum(max(row) for row in dots) / len(left)
+    backward = sum(max(column) for column in zip(*dots, strict=True)) / len(right)
+    return max(forward, backward)
 
 
 def _dot(left: list[float], right: list[float]) -> float:
