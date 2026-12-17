@@ -35,6 +35,14 @@ class LoweredReason(StrEnum):
     HELD = "held"
 
 
+class ClusterAction(StrEnum):
+    """묶음이 바뀐 경로 자동 묶기 사람이 묶기 사람이 빼기"""
+
+    AUTO = "auto"
+    MERGE = "merge"
+    SPLIT = "split"
+
+
 class EvalLabel(StrEnum):
     """평가 데이터 정답 라벨"""
 

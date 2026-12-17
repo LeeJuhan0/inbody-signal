@@ -5,7 +5,11 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 
 from app.core import ids
-from app.signals.enums import TopicType
+from sqlalchemy import select
+
+from app.signals.enums import ClusterAction, TopicType
+from app.signals.models import SignalClusterEdit
+from tests import database
 
 _FEED = "/api/signals"
 
@@ -119,3 +123,23 @@ def test_분석이_끝난_기사는_내용이_같은_앞선_기사와_자동으�
 
     assert len(cards) == 1
     assert {cards[0]["id"], cards[0]["duplicates"][0]["signalId"]} == set(ids_)
+
+
+def test_자동으로_묶인_것과_사람이_묶고_뺀_것을_누가_했는지와_함께_기록한다(
+    client: TestClient, auth_headers: dict[str, str], analysis: dict[str, Any], make_signal: Callable[..., UUID]
+):
+    for n in (1, 2):
+        client.post(_FEED, json={"url": f"https://news.example.com/{n}"}, headers=auth_headers)
+    a, b = make_signal(), make_signal()
+    _merge(client, auth_headers, a, b)
+    client.post(f"/api/signals/{a}/split", headers=auth_headers)
+
+    with database.transaction() as session:
+        edits = [(edit.action, edit.signal_id, edit.user_id is None) for edit in session.scalars(select(SignalClusterEdit).order_by(SignalClusterEdit.id))]
+
+    assert [(action, by_system) for action, _, by_system in edits] == [
+        (ClusterAction.AUTO, True),
+        (ClusterAction.MERGE, False),
+        (ClusterAction.SPLIT, False),
+    ]
+    assert [signal_id for _, signal_id, _ in edits[1:]] == [a, a]

@@ -133,24 +133,27 @@ async def promote_signal(
     return ApiResponse(trace_id=trace_id, data=await service.promote_signal(session, user_id, signal_id))
 
 
-@router.post(
-    "/signals/{signal_id}/merge", response_model=ApiResponse[ClusterOut], dependencies=[Depends(deps.get_current_user_id)]
-)
+@router.post("/signals/{signal_id}/merge", response_model=ApiResponse[ClusterOut])
 async def merge_cluster(
-    signal_id: UUID, request_body: ClusterRequest, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
+    signal_id: UUID,
+    request_body: ClusterRequest,
+    session: deps.DbSession,
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[ClusterOut]:
     """같은 사건의 기사끼리 묶기"""
-    return ApiResponse(trace_id=trace_id, data=await service.merge_cluster(session, signal_id, request_body))
+    return ApiResponse(trace_id=trace_id, data=await service.merge_cluster(session, user_id, signal_id, request_body))
 
 
-@router.post(
-    "/signals/{signal_id}/split", response_model=ApiResponse[ClusterOut], dependencies=[Depends(deps.get_current_user_id)]
-)
+@router.post("/signals/{signal_id}/split", response_model=ApiResponse[ClusterOut])
 async def split_cluster(
-    signal_id: UUID, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
+    signal_id: UUID,
+    session: deps.DbSession,
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[ClusterOut]:
     """기사 한 건을 묶음에서 빼기"""
-    return ApiResponse(trace_id=trace_id, data=await service.split_cluster(session, signal_id))
+    return ApiResponse(trace_id=trace_id, data=await service.split_cluster(session, user_id, signal_id))
 
 
 @router.put("/signals/{signal_id}/department", response_model=ApiResponse[DepartmentUpdateOut])

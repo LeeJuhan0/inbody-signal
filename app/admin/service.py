@@ -12,6 +12,7 @@ from app.admin.schemas import (
     InquiryDetailOut,
     InquiryListItemOut,
     AssumptionsOut,
+    ClusteringOut,
     DatasetOut,
     EvaluationOut,
     FacilityRevenueOut,
@@ -53,7 +54,7 @@ from app.inquiries import repository as inquiries_repository
 from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.models import Inquiry
 from app.signals import utils as signals_utils
-from app.signals.enums import EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
+from app.signals.enums import ClusterAction, EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
 from app.signals.models import Signal, SignalEval
 
 
@@ -400,6 +401,9 @@ async def get_evaluation(session: AsyncSession, first_day: date | None, last_day
     restore_times = await repository.list_restore_times(
         session, clock.kst_day_start(first), clock.kst_day_start(last + timedelta(days=1))
     )
+    cluster_edits = await repository.count_cluster_edits(
+        session, clock.kst_day_start(first), clock.kst_day_start(last + timedelta(days=1))
+    )
     labels = Counter(row.label for row in rows)
     reasons = Counter(row.neg_reason for row in rows)
     topic_labels = Counter((row.topic_type, row.label) for row in rows)
@@ -446,6 +450,11 @@ async def get_evaluation(session: AsyncSession, first_day: date | None, last_day
                 )
                 for run in await repository.list_recent_sim_evals(session, _SIMILARITY_RUN_LIMIT)
             ],
+        ),
+        clustering=ClusteringOut(
+            auto_count=cluster_edits.get(ClusterAction.AUTO, 0),
+            merge_count=cluster_edits.get(ClusterAction.MERGE, 0),
+            split_count=cluster_edits.get(ClusterAction.SPLIT, 0),
         ),
         dataset=_dataset_out(rows, labels, reasons),
     )

@@ -48,6 +48,7 @@ def test_판정_품질은_연구_데이터_79건의_알려진_값과_같다(
         {"topicType": "other", "positive": 1, "negative": 6, "irrelevant": 17},
     ]
     assert data["similarity"] == {"preArticleAuc": None, "runs": []}
+    assert data["clustering"] == {"autoCount": 0, "mergeCount": 0, "splitCount": 0}
     assert data["dataset"] == {
         "total": 79,
         "byLabel": {"positive": 23, "negative": 36, "irrelevant": 20},

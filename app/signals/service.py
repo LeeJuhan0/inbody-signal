@@ -22,7 +22,7 @@ from app.organizations import utils as organizations_utils
 from app.organizations.enums import DepartmentSource
 from app.organizations.models import OrganizationDepartment
 from app.signals import repository, utils
-from app.signals.enums import AnalysisStatus, CaseOutcome, LoweredReason, Tier, WatchPointType
+from app.signals.enums import AnalysisStatus, CaseOutcome, ClusterAction, LoweredReason, Tier, WatchPointType
 from app.signals.exceptions import (
     ArticleFetchFailedError,
     OrganizationNotIdentifiedError,
@@ -327,7 +327,7 @@ async def update_department(
     return DepartmentUpdateOut(signal_id=signal.id, department=_department_out(signal, [department], {}))
 
 
-async def merge_cluster(session: AsyncSession, signal_id: UUID, request: ClusterRequest) -> ClusterOut:
+async def merge_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID, request: ClusterRequest) -> ClusterOut:
     """기사의 묶음을 상대 기사의 묶음에 합침"""
     locked = {
         locked_id: await repository.lock_signal(session, locked_id)
@@ -338,17 +338,19 @@ async def merge_cluster(session: AsyncSession, signal_id: UUID, request: Cluster
         raise SignalAlreadyClusteredError()
 
     await repository.move_cluster(session, signal.cluster_id, target.cluster_id)
+    await repository.save_cluster_edit(session, signal.id, user_id, ClusterAction.MERGE)
     members = await repository.list_cluster_members(session, [target.cluster_id])
     return ClusterOut(signal_id=signal.id, duplicates=[_duplicate_out(member) for member in members if member.id != signal.id])
 
 
-async def split_cluster(session: AsyncSession, signal_id: UUID) -> ClusterOut:
+async def split_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID) -> ClusterOut:
     """기사 한 건을 묶음에서 빼 혼자인 묶음으로"""
     signal = await repository.lock_signal(session, signal_id)
     if len(await repository.list_cluster_members(session, [signal.cluster_id])) < 2:
         raise SignalNotClusteredError()
 
     signal.cluster_id = ids.new_id()
+    await repository.save_cluster_edit(session, signal.id, user_id, ClusterAction.SPLIT)
     return ClusterOut(signal_id=signal.id, duplicates=[])
 
 
@@ -592,6 +594,7 @@ async def save_analysis(
     duplicate_id = await asyncio.to_thread(utils.nearest_duplicate, vectors, nearby)
     if duplicate_id is not None:
         signal.cluster_id = (await repository.get_signal(session, duplicate_id)).cluster_id
+        await repository.save_cluster_edit(session, signal_id, None, ClusterAction.AUTO)
     signal.analysis_status = AnalysisStatus.DONE
 
 

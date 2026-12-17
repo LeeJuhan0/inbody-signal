@@ -13,7 +13,8 @@ from app.deals.models import Deal, DealResult, DealStageHistory
 from app.inquiries.enums import InquiryStatus
 from app.inquiries.models import Inquiry
 from app.signals.enums import AnalysisStatus
-from app.signals.models import Signal, SignalAnalysis, SignalEval, SignalRestore, SimEval
+from app.signals.enums import ClusterAction
+from app.signals.models import Signal, SignalAnalysis, SignalClusterEdit, SignalEval, SignalRestore, SimEval
 
 type DealFact = tuple[Deal, str, Signal, SignalAnalysis | None, date | None, DealResult | None]
 
@@ -37,6 +38,16 @@ async def list_restore_times(session: AsyncSession, start: datetime, end: dateti
     """기간에 무관을 되돌린 시각"""
     statement = select(SignalRestore.created_at).where(SignalRestore.created_at >= start, SignalRestore.created_at < end)
     return list(await session.scalars(statement))
+
+
+async def count_cluster_edits(session: AsyncSession, start: datetime, end: datetime) -> dict[ClusterAction, int]:
+    """기간에 기사가 묶이거나 빠진 횟수를 경로별로"""
+    statement = (
+        select(SignalClusterEdit.action, func.count())
+        .where(SignalClusterEdit.created_at >= start, SignalClusterEdit.created_at < end)
+        .group_by(SignalClusterEdit.action)
+    )
+    return {action: count for action, count in await session.execute(statement)}
 
 
 async def list_inquiry_times(session: AsyncSession, start: datetime, end: datetime) -> list[datetime]:
