@@ -1,5 +1,6 @@
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+from statistics import median
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -10,15 +11,30 @@ from app.admin.models import DailySignalStat, DailyUserStat
 from app.admin.schemas import (
     InquiryDetailOut,
     InquiryListItemOut,
+    AssumptionsOut,
+    FacilityRevenueOut,
+    ImpactOut,
     InquiryUpdateRequest,
+    LeadTimeOut,
+    MonthRevenueOut,
     OverviewOut,
     OverviewTierCountsOut,
     PeriodOut,
+    RatioOut,
+    RepDealOut,
+    RepDealsOut,
+    RepRowOut,
+    RepsOut,
+    ResultSummaryOut,
+    RevenueOut,
+    ScreeningOut,
+    StageDatesOut,
 )
 from app.auth import repository as auth_repository
 from app.core import clock
 from app.core.config import get_settings
 from app.core.schemas import ListData, PageOut, UserRefOut
+from app.deals.enums import DealStage
 from app.inquiries import repository as inquiries_repository
 from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.models import Inquiry
@@ -171,4 +187,152 @@ def get_overview(session: Session, first_day: date | None, last_day: date | None
         open_inquiry_count=repository.count_open_inquiries(session),
         won_count=won,
         contract_amount_krw=amount,
+    )
+
+
+def list_reps(session: Session, first_day: date | None, last_day: date | None) -> RepsOut:
+    """담당 건이 있는 사람마다 한 줄인 처리 현황"""
+    first, last = resolve_period(first_day, last_day)
+    stale_days = get_settings().stale_days
+    stale_before = clock.now_utc() - timedelta(days=stale_days)
+    sums = repository.sum_user_stats_by_user(session, first, last)
+    by_owner: dict[UUID, list[repository.DealFact]] = defaultdict(list)
+    for fact in repository.list_deal_facts(session):
+        by_owner[fact[0].owner_id].append(fact)
+
+    rows = []
+    for owner_id, facts in by_owner.items():
+        claimed, closed, won, amount = sums.get(owner_id, (0, 0, 0, 0))
+        in_period = [fact for fact in facts if first <= clock.kst_date(fact[0].created_at) <= last]
+        open_deals = [deal for deal, *_ in facts if deal.stage != DealStage.CLOSED]
+        rows.append(
+            RepRowOut(
+                user_id=owner_id,
+                name=facts[0][1],
+                claimed_count=claimed,
+                open_count=len(open_deals),
+                closed_count=closed,
+                won_count=won,
+                median_days_to_claim=_median(
+                    [(clock.kst_date(deal.created_at) - clock.kst_date(signal.created_at)).days for deal, _, signal, *_ in in_period]
+                ),
+                median_days_to_close=_median(
+                    [
+                        (clock.kst_date(result.created_at) - clock.kst_date(deal.created_at)).days
+                        for deal, _, _, _, _, result in in_period
+                        if result is not None
+                    ]
+                ),
+                median_lead_days=_median(_lead_days(in_period)),
+                stale_count=sum(deal.stage_changed_at < stale_before for deal in open_deals),
+                contract_amount_krw=amount,
+            )
+        )
+    rows.sort(key=lambda row: (-row.claimed_count, row.user_id))
+    return RepsOut(
+        period=PeriodOut(from_=first, to=last),
+        stats_updated_at=repository.get_stats_updated_at(session),
+        stale_days=stale_days,
+        rows=rows,
+    )
+
+
+def _median(values: list[int]) -> float | None:
+    """중앙값, 대상이 없으면 값 없음"""
+    return float(median(values)) if values else None
+
+
+def _lead_days(facts: list[repository.DealFact]) -> list[int]:
+    """공고가 확인된 건의 공고일 빼기 담당 지정일"""
+    return [
+        (notice_date - clock.kst_date(deal.created_at)).days
+        for deal, _, _, _, notice_date, _ in facts
+        if notice_date is not None
+    ]
+
+
+def list_rep_deals(session: Session, user_id: UUID, page: int, size: int) -> RepDealsOut:
+    """한 담당자의 영업 건과 단계별 진입일 한 페이지"""
+    user = auth_repository.get_user(session, user_id)
+    facts = repository.list_owner_deal_facts(session, user.id, (page - 1) * size, size)
+    total_items = repository.count_owner_deals(session, user.id)
+    stage_dates: dict[UUID, dict[str, date]] = defaultdict(dict)
+    for deal_id, stage, entered_at in repository.list_stage_entries(session, [fact[0].id for fact in facts]):
+        stage_dates[deal_id].setdefault(stage.value, clock.kst_date(entered_at))
+    return RepDealsOut(
+        user=UserRefOut(user_id=user.id, name=user.name),
+        items=[
+            RepDealOut(
+                deal_id=deal.id,
+                signal_title=signal.title,
+                org_name=analysis.org_name if analysis else None,
+                published_at=signal.published_at,
+                claimed_at=deal.created_at,
+                stage_dates=StageDatesOut(**stage_dates[deal.id]),
+                closed_at=result.created_at if result else None,
+                notice_date=notice_date,
+                lead_days=(notice_date - clock.kst_date(deal.created_at)).days if notice_date else None,
+                result=ResultSummaryOut(
+                    inbody_won=result.inbody_won,
+                    org_purchased=result.org_purchased,
+                    purchase_route=result.purchase_route,
+                )
+                if result
+                else None,
+                contract_amount_krw=result.contract_amount_krw if result and result.inbody_won else None,
+            )
+            for deal, _, signal, analysis, notice_date, result in facts
+        ],
+        page=PageOut(
+            page=page, size=size, total_items=total_items, total_pages=signals_utils.total_pages(total_items, size)
+        ),
+    )
+
+
+def get_impact(session: Session, first_day: date | None, last_day: date | None) -> ImpactOut:
+    """공고보다 앞선 정도, 절약 시간 추정, 기록된 계약 금액"""
+    first, last = resolve_period(first_day, last_day)
+    facts = repository.list_deal_facts(session)
+    lead_days = _lead_days([fact for fact in facts if first <= clock.kst_date(fact[0].created_at) <= last])
+    before_notice = sum(days > 0 for days in lead_days)
+    lowered_count = repository.sum_signal_stats(session, first, last)[3]
+    minutes_per_article = get_settings().minutes_per_article
+    won_count, amount = repository.sum_user_stats(session, first, last)[2:]
+
+    by_facility: dict[str | None, list[int]] = defaultdict(list)
+    by_month: dict[str, list[int]] = defaultdict(list)
+    for _, _, _, analysis, _, result in facts:
+        if result is None or not result.inbody_won or not first <= clock.kst_date(result.created_at) <= last:
+            continue
+        by_facility[analysis.facility_type if analysis else None].append(result.contract_amount_krw or 0)
+        by_month[clock.kst_date(result.created_at).strftime("%Y-%m")].append(result.contract_amount_krw or 0)
+    return ImpactOut(
+        period=PeriodOut(from_=first, to=last),
+        stats_updated_at=repository.get_stats_updated_at(session),
+        lead_time=LeadTimeOut(
+            median_lead_days=_median(lead_days),
+            deals_before_notice=RatioOut(
+                value=round(before_notice / len(lead_days), 3) if lead_days else None,
+                count=before_notice,
+                total=len(lead_days),
+            ),
+        ),
+        screening=ScreeningOut(
+            lowered_count=lowered_count,
+            estimated_minutes_saved=lowered_count * minutes_per_article,
+            formula="loweredCount × minutesPerArticle",
+            assumptions=AssumptionsOut(minutes_per_article=minutes_per_article),
+        ),
+        revenue=RevenueOut(
+            won_count=won_count,
+            contract_amount_krw=amount,
+            by_facility_type=[
+                FacilityRevenueOut(facility_type=facility_type, won_count=len(amounts), contract_amount_krw=sum(amounts))
+                for facility_type, amounts in sorted(by_facility.items(), key=lambda item: item[0] or "")
+            ],
+            by_month=[
+                MonthRevenueOut(month=month, won_count=len(amounts), contract_amount_krw=sum(amounts))
+                for month, amounts in sorted(by_month.items())
+            ],
+        ),
     )
