@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     now_window_months: int = 6
     stale_days: int = 30
     minutes_per_article: int = 10
+    aws_region: str = "ap-northeast-2"
+    aws_profile: str | None = None
+    bedrock_claude_model: str = "global.anthropic.claude-sonnet-4-6"
 
 
 @lru_cache
