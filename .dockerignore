@@ -8,5 +8,10 @@ __pycache__
 *.pyc
 docs
 infra
+!infra/deploy
+!infra/nginx
+frontend/node_modules
+frontend/dist
+**/.terraform
 research
 tests

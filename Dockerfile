@@ -15,6 +15,7 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
 COPY scripts ./scripts
+COPY infra/deploy ./infra/deploy
 
 RUN useradd --system --no-create-home app
 USER app
