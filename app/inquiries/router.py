@@ -11,11 +11,11 @@ router = APIRouter(prefix="/api", tags=["inquiries"])
 
 
 @router.post("/inquiries", response_model=ApiResponse[InquiryCreatedOut], status_code=status.HTTP_201_CREATED)
-def create_inquiry(
+async def create_inquiry(
     request_body: InquiryRequest,
     session: deps.DbSession,
     user_id: UUID = Depends(deps.get_current_user_id),
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[InquiryCreatedOut]:
     """운영자에게 보내는 문의 접수"""
-    return ApiResponse(trace_id=trace_id, data=service.create_inquiry(session, user_id, request_body))
+    return ApiResponse(trace_id=trace_id, data=await service.create_inquiry(session, user_id, request_body))

@@ -15,18 +15,18 @@ _IS_CLOSED = {"open": False, "closed": True, "all": None}
 
 
 @router.post("/signals/{signal_id}/claim", response_model=ApiResponse[ClaimOut], status_code=status.HTTP_201_CREATED)
-def claim_signal(
+async def claim_signal(
     signal_id: UUID,
     session: deps.DbSession,
     user_id: UUID = Depends(deps.get_current_user_id),
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[ClaimOut]:
     """기사를 내 담당으로 지정"""
-    return ApiResponse(trace_id=trace_id, data=service.claim_signal(session, user_id, signal_id))
+    return ApiResponse(trace_id=trace_id, data=await service.claim_signal(session, user_id, signal_id))
 
 
 @router.get("/deals", response_model=ApiResponse[ListData[DealOut]])
-def list_deals(
+async def list_deals(
     session: deps.DbSession,
     owner: Literal["me", "all"] = "all",
     stage: Annotated[DealStage | None, SnakeInput] = None,
@@ -37,23 +37,23 @@ def list_deals(
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[ListData[DealOut]]:
     """영업 진행 목록"""
-    data = service.list_deals(session, user_id, owner == "me", stage, _IS_CLOSED[deal_status], page, size)
+    data = await service.list_deals(session, user_id, owner == "me", stage, _IS_CLOSED[deal_status], page, size)
     return ApiResponse(trace_id=trace_id, data=data)
 
 
 @router.get("/deals/{deal_id}", response_model=ApiResponse[DealOut])
-def get_deal(
+async def get_deal(
     deal_id: UUID,
     session: deps.DbSession,
     user_id: UUID = Depends(deps.get_current_user_id),
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[DealOut]:
     """영업 건 한 건 조회"""
-    return ApiResponse(trace_id=trace_id, data=service.get_deal(session, user_id, deal_id))
+    return ApiResponse(trace_id=trace_id, data=await service.get_deal(session, user_id, deal_id))
 
 
 @router.patch("/deals/{deal_id}", response_model=ApiResponse[DealOut])
-def update_deal(
+async def update_deal(
     deal_id: UUID,
     request_body: DealUpdateRequest,
     session: deps.DbSession,
@@ -61,11 +61,11 @@ def update_deal(
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[DealOut]:
     """담당자 본인의 영업 건 수정"""
-    return ApiResponse(trace_id=trace_id, data=service.update_deal(session, user_id, deal_id, request_body))
+    return ApiResponse(trace_id=trace_id, data=await service.update_deal(session, user_id, deal_id, request_body))
 
 
 @router.post("/deals/{deal_id}/result", response_model=ApiResponse[ResultRecordedOut])
-def record_result(
+async def record_result(
     deal_id: UUID,
     request_body: ResultRequest,
     session: deps.DbSession,
@@ -73,11 +73,11 @@ def record_result(
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[ResultRecordedOut]:
     """담당자 본인의 영업 결과 기록"""
-    return ApiResponse(trace_id=trace_id, data=service.record_result(session, user_id, deal_id, request_body))
+    return ApiResponse(trace_id=trace_id, data=await service.record_result(session, user_id, deal_id, request_body))
 
 
 @router.get("/users/{user_id}", response_model=ApiResponse[ProfileData], dependencies=[Depends(deps.get_current_user_id)])
-def get_profile(
+async def get_profile(
     user_id: UUID,
     session: deps.DbSession,
     page: int = Query(default=1, ge=1),
@@ -85,4 +85,4 @@ def get_profile(
     trace_id: str = Depends(deps.get_trace_id),
 ) -> ApiResponse[ProfileData]:
     """담당자 프로필과 담당 기사 목록"""
-    return ApiResponse(trace_id=trace_id, data=service.get_profile(session, user_id, page, size))
+    return ApiResponse(trace_id=trace_id, data=await service.get_profile(session, user_id, page, size))
