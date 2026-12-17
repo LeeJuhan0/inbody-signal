@@ -7,7 +7,7 @@ from app import deps
 from app.core.schemas import ApiResponse, ListData, SnakeInput
 from app.deals import service
 from app.deals.enums import DealStage
-from app.deals.schemas import ClaimOut, DealOut
+from app.deals.schemas import ClaimOut, DealOut, DealUpdateRequest
 
 router = APIRouter(prefix="/api", tags=["deals"])
 
@@ -50,3 +50,15 @@ def get_deal(
 ) -> ApiResponse[DealOut]:
     """영업 건 한 건 조회"""
     return ApiResponse(trace_id=trace_id, data=service.get_deal(session, user_id, deal_id))
+
+
+@router.patch("/deals/{deal_id}", response_model=ApiResponse[DealOut])
+def update_deal(
+    deal_id: UUID,
+    request_body: DealUpdateRequest,
+    session: deps.DbSession,
+    user_id: UUID = Depends(deps.get_current_user_id),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[DealOut]:
+    """담당자 본인의 영업 건 수정"""
+    return ApiResponse(trace_id=trace_id, data=service.update_deal(session, user_id, deal_id, request_body))
