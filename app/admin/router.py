@@ -6,7 +6,15 @@ from fastapi import APIRouter, Depends, Query
 
 from app import deps
 from app.admin import service
-from app.admin.schemas import InquiryDetailOut, InquiryListItemOut, InquiryUpdateRequest, OverviewOut
+from app.admin.schemas import (
+    ImpactOut,
+    InquiryDetailOut,
+    InquiryListItemOut,
+    InquiryUpdateRequest,
+    OverviewOut,
+    RepDealsOut,
+    RepsOut,
+)
 from app.core.schemas import ApiResponse, ListData
 from app.inquiries.enums import InquiryStatus, InquiryType
 
@@ -58,3 +66,37 @@ def get_overview(
 ) -> ApiResponse[OverviewOut]:
     """대시보드 머리 숫자"""
     return ApiResponse(trace_id=trace_id, data=service.get_overview(session, first_day, last_day))
+
+
+@router.get("/reps", response_model=ApiResponse[RepsOut])
+def list_reps(
+    session: deps.DbSession,
+    first_day: date | None = Query(default=None, alias="from"),
+    last_day: date | None = Query(default=None, alias="to"),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[RepsOut]:
+    """담당자별 처리 현황 표"""
+    return ApiResponse(trace_id=trace_id, data=service.list_reps(session, first_day, last_day))
+
+
+@router.get("/reps/{user_id}/deals", response_model=ApiResponse[RepDealsOut])
+def list_rep_deals(
+    user_id: UUID,
+    session: deps.DbSession,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[RepDealsOut]:
+    """한 담당자의 건별 타임라인"""
+    return ApiResponse(trace_id=trace_id, data=service.list_rep_deals(session, user_id, page, size))
+
+
+@router.get("/impact", response_model=ApiResponse[ImpactOut])
+def get_impact(
+    session: deps.DbSession,
+    first_day: date | None = Query(default=None, alias="from"),
+    last_day: date | None = Query(default=None, alias="to"),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[ImpactOut]:
+    """효과 지표 세 묶음"""
+    return ApiResponse(trace_id=trace_id, data=service.get_impact(session, first_day, last_day))
