@@ -7,7 +7,7 @@ from app import deps
 from app.core.schemas import ApiResponse, ListData, SnakeInput
 from app.deals import service
 from app.deals.enums import DealStage
-from app.deals.schemas import ClaimOut, DealOut, DealUpdateRequest, ResultRecordedOut, ResultRequest
+from app.deals.schemas import ClaimOut, DealOut, DealUpdateRequest, ProfileData, ResultRecordedOut, ResultRequest
 
 router = APIRouter(prefix="/api", tags=["deals"])
 
@@ -74,3 +74,15 @@ def record_result(
 ) -> ApiResponse[ResultRecordedOut]:
     """담당자 본인의 영업 결과 기록"""
     return ApiResponse(trace_id=trace_id, data=service.record_result(session, user_id, deal_id, request_body))
+
+
+@router.get("/users/{user_id}", response_model=ApiResponse[ProfileData], dependencies=[Depends(deps.get_current_user_id)])
+def get_profile(
+    user_id: UUID,
+    session: deps.DbSession,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    trace_id: str = Depends(deps.get_trace_id),
+) -> ApiResponse[ProfileData]:
+    """담당자 프로필과 담당 기사 목록"""
+    return ApiResponse(trace_id=trace_id, data=service.get_profile(session, user_id, page, size))
