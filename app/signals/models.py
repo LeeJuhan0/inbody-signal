@@ -12,9 +12,10 @@ from app.bids.enums import ProcurementStatus
 from app.bids.models import SignalProcurement
 from app.core import ids
 from app.core.orm import Base, enum_type
+from app.deals.enums import PurchaseRoute
 from app.deals.models import Deal
 from app.signals import utils
-from app.signals.enums import AnalysisStatus, EvalLabel, LoweredReason, NegReason, Tier, TopicType
+from app.signals.enums import AnalysisStatus, EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
 
 EMBEDDING_DIMENSIONS = 1024
 
@@ -150,6 +151,12 @@ class SignalEval(Base):
         enum_type(ProcurementStatus, "procurement_status")
     )
     confirmed_at: Mapped[date] = mapped_column(index=True)
+    purchase_route: Mapped[PurchaseRoute] = mapped_column(
+        enum_type(PurchaseRoute, "purchase_route"), default=PurchaseRoute.BID, server_default=PurchaseRoute.BID
+    )
+    label_source: Mapped[LabelSource] = mapped_column(
+        enum_type(LabelSource, "label_source"), default=LabelSource.G2B_VERIFIED, server_default=LabelSource.G2B_VERIFIED
+    )
 
 
 class SignalSimilarCase(Base):
