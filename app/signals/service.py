@@ -27,9 +27,9 @@ from app.signals.exceptions import (
     ArticleFetchFailedError,
     OrganizationNotIdentifiedError,
     SignalAlreadyClusteredError,
+    SignalAlreadyInTierError,
     SignalDuplicateError,
     SignalNotClusteredError,
-    SignalNotHoldableError,
     SignalNotRestorableError,
 )
 from app.signals.models import Comment, Signal, SignalEval, SignalMark, TierJudgment
@@ -142,6 +142,7 @@ async def _cards(
             my_marks=_marks_out(marks.get(signal.id)),
             article_url=signal.article_url,
             duplicates=_duplicates_out(signal, members),
+            overridden=signal.override is not None,
         )
         for signal, judgment in on_page
     ]
@@ -268,16 +269,15 @@ async def delete_comment(session: AsyncSession, user_id: UUID, comment_id: UUID)
 
 
 async def restore_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> RestoreOut:
-    """무관이나 담당자 보류를 되돌려 다시 판정"""
+    """무관이나 담당자가 정한 단계를 되돌려 다시 판정"""
     today = clock.today_kst()
     now_window_months = get_settings().now_window_months
     signal = await repository.get_signal_for_update(session, signal_id)
-    reason = signal.judge_feed_tier(today, now_window_months).lowered_reason
-    if reason not in (LoweredReason.IRRELEVANT, LoweredReason.HELD):
+    if signal.override is None and signal.judge_tier(today, now_window_months).lowered_reason != LoweredReason.IRRELEVANT:
         raise SignalNotRestorableError()
 
-    if reason == LoweredReason.HELD:
-        await repository.delete_hold(session, signal)
+    if signal.override is not None:
+        await repository.delete_override(session, signal)
     else:
         await repository.save_restore(session, signal, user_id)
     judgment = signal.judge_feed_tier(today, now_window_months)
@@ -289,12 +289,24 @@ async def restore_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) 
 
 async def hold_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> RestoreOut:
     """지금 연락이나 지켜보기의 기사를 담당자가 보류로"""
-    signal = await repository.get_signal_for_update(session, signal_id)
-    if signal.judge_feed_tier(clock.today_kst(), get_settings().now_window_months).tier == Tier.LOWERED:
-        raise SignalNotHoldableError()
+    return await _override_tier(session, user_id, signal_id, Tier.LOWERED)
 
-    await repository.save_hold(session, signal, await auth_repository.get_user(session, user_id))
-    judgment = signal.judge_feed_tier(clock.today_kst(), get_settings().now_window_months)
+
+async def promote_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> RestoreOut:
+    """지켜보기나 보류의 기사를 담당자가 지금 연락으로"""
+    return await _override_tier(session, user_id, signal_id, Tier.NOW)
+
+
+async def _override_tier(session: AsyncSession, user_id: UUID, signal_id: UUID, tier: Tier) -> RestoreOut:
+    """기사의 단계를 담당자가 직접 정함"""
+    today = clock.today_kst()
+    now_window_months = get_settings().now_window_months
+    signal = await repository.get_signal_for_update(session, signal_id)
+    if signal.judge_feed_tier(today, now_window_months).tier == tier:
+        raise SignalAlreadyInTierError()
+
+    await repository.save_override(session, signal, await auth_repository.get_user(session, user_id), tier)
+    judgment = signal.judge_feed_tier(today, now_window_months)
     return RestoreOut(
         signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
     )
@@ -342,7 +354,7 @@ async def split_cluster(session: AsyncSession, signal_id: UUID) -> ClusterOut:
 
 def _representative_key(pair: tuple[Signal, TierJudgment]) -> Any:
     """묶음 안에서 카드로 보일 기사를 고르는 순서"""
-    return utils.representative_key(pair[0].hold is not None, pair[0].deal is not None, pair[1].tier, _feed_sort_key(pair))
+    return utils.representative_key(pair[0].override is not None, pair[0].deal is not None, pair[1].tier, _feed_sort_key(pair))
 
 
 def _feed_sort_key(pair: tuple[Signal, TierJudgment]) -> Any:
