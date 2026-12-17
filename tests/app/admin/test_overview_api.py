@@ -6,11 +6,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import update
 
 from app.admin import service
-from app.clients import postgres
 from app.core import clock
 from app.signals.enums import TopicType
 from app.signals.models import Signal
 from tests.app.deals.test_claim_api import _user_id_of
+from tests import database
 
 WON = {"inbodyWon": True, "orgPurchased": "yes", "purchaseRoute": "mall", "contractAmountKrw": 47000000}
 LOST = {"inbodyWon": False, "orgPurchased": "no", "purchaseRoute": "none"}
@@ -18,8 +18,7 @@ LOST = {"inbodyWon": False, "orgPurchased": "no", "purchaseRoute": "none"}
 
 def _aggregate(days: int = 7) -> None:
     """일별 통계를 다시 계산"""
-    with postgres.transaction() as session:
-        service.aggregate_stats(session, days)
+    database.call(service.aggregate_stats, days)
 
 
 def _close(client: TestClient, headers: dict[str, str], signal_id: UUID, body: dict[str, object]) -> None:
@@ -60,7 +59,7 @@ def test_기간_밖의_날은_더하지_않고_집계_전에는_0이다(
 ):
     before = client.get("/api/admin/overview", headers=admin_headers).json()["data"]
     signal_id = make_signal()
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         three_days_ago = clock.now_utc() - timedelta(days=3)
         session.execute(update(Signal).where(Signal.id == signal_id).values(created_at=three_days_ago))
     make_signal()
@@ -78,7 +77,7 @@ def test_집계_범위_밖의_날은_다시_계산하지_않는다(
     client: TestClient, admin_headers: dict[str, str], make_signal: Callable[..., UUID]
 ):
     signal_id = make_signal()
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         ten_days_ago = clock.now_utc() - timedelta(days=10)
         session.execute(update(Signal).where(Signal.id == signal_id).values(created_at=ten_days_ago))
     _aggregate(days=7)

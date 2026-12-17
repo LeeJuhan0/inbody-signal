@@ -7,9 +7,9 @@ from sqlalchemy import select
 
 from app.auth import utils
 from app.auth.models import RefreshToken
-from app.clients import postgres
 from app.core.config import get_settings
 from tests.app.conftest import TEST_PASSWORD
+from tests import database
 
 _INVALID_CREDENTIALS = {
     "code": "INVALID_CREDENTIALS",
@@ -20,7 +20,7 @@ _INVALID_CREDENTIALS = {
 
 def _saved_token_hashes() -> list[str]:
     """저장된 Refresh 토큰 해시 목록"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         return list(session.scalars(select(RefreshToken.token_hash)))
 
 

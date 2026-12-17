@@ -1,3 +1,4 @@
+import asyncio
 import getpass
 import sys
 
@@ -5,10 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.auth import service
-from app.clients import postgres
 from app.auth.exceptions import AccountInputError, LoginIdNotFoundError
 from app.main import create_app
 from scripts import reset_password
+from tests import database
 
 _OLD_PASSWORD = "correct-horse-battery"
 _NEW_PASSWORD = "staple-battery-horse"
@@ -18,7 +19,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, login_id: str, password: str = _NEW_PA
     """명령줄 인자와 비밀번호 입력을 흉내 내 실행"""
     monkeypatch.setattr(sys, "argv", ["reset_password", login_id])
     monkeypatch.setattr(getpass, "getpass", lambda prompt: password)
-    reset_password.main()
+    asyncio.run(reset_password.main())
 
 
 def _login(client: TestClient, password: str):
@@ -29,8 +30,7 @@ def _login(client: TestClient, password: str):
 @pytest.fixture
 def client() -> TestClient:
     """hong 계정이 있는 앱의 테스트 클라이언트"""
-    with postgres.transaction() as session:
-        service.create_account(session, "hong", "홍길동", _OLD_PASSWORD, False)
+    database.call(service.create_account, "hong", "홍길동", _OLD_PASSWORD, False)
     return TestClient(create_app())
 
 

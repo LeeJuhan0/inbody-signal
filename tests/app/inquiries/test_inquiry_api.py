@@ -5,9 +5,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.clients import postgres
 from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.models import Inquiry
+from tests import database
 
 _URL = "/api/inquiries"
 _BODY = {"type": "bug", "title": "공고 링크가 열리지 않습니다", "content": "링크를 누르면 빈 화면이 나옵니다."}
@@ -15,7 +15,7 @@ _BODY = {"type": "bug", "title": "공고 링크가 열리지 않습니다", "con
 
 def _saved() -> list[Inquiry]:
     """저장된 문의 전부"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         return list(session.scalars(select(Inquiry)))
 
 

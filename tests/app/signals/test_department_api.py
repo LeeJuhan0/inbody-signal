@@ -6,10 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.clients import postgres
 from app.core import ids
 from app.organizations.enums import DepartmentSource
 from app.organizations.models import Organization, OrganizationDepartment
+from tests import database
 
 _BODY = {"name": "산림녹지과", "phone": "063-000-0000"}
 
@@ -22,14 +22,14 @@ def _url(signal_id: UUID) -> str:
 def _organization() -> UUID:
     """기관 하나 저장"""
     organization_id = ids.new_id()
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.add(Organization(id=organization_id, name=f"예시시 {organization_id.hex[-6:]}"))
     return organization_id
 
 
 def _saved() -> list[OrganizationDepartment]:
     """저장된 담당 부서 전부"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         return list(session.scalars(select(OrganizationDepartment)))
 
 

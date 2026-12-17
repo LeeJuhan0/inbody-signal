@@ -7,22 +7,22 @@ from sqlalchemy import select, update
 
 from app.auth.enums import UserRole
 from app.auth.models import User
-from app.clients import postgres
 from app.core import clock, ids
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.models import Deal, DealResult
 from tests.app.deals.test_claim_api import _headers_of, _user_id_of
+from tests import database
 
 
 def _deal_id_of(signal_id: UUID) -> UUID:
     """기사에 딸린 영업 건 id"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         return session.scalars(select(Deal.id).where(Deal.signal_id == signal_id)).one()
 
 
 def _set_deal(signal_id: UUID, **values: object) -> UUID:
     """영업 건의 칸을 바꾸고 id 돌려주기"""
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.execute(update(Deal).where(Deal.signal_id == signal_id).values(**values))
     return _deal_id_of(signal_id)
 
@@ -30,7 +30,7 @@ def _set_deal(signal_id: UUID, **values: object) -> UUID:
 def _close_with_amount(signal_id: UUID) -> UUID:
     """계약 금액이 든 결과로 종결"""
     deal_id = _set_deal(signal_id, stage=DealStage.CLOSED)
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.add(
             DealResult(
                 deal_id=deal_id,
@@ -100,7 +100,7 @@ def test_관리자는_남의_건의_연락처와_계약_금액을_본다(
     _set_deal(signal_id, contact_name="담당 주무관")
     deal_id = _close_with_amount(signal_id)
     admin_id = make_user("admin")
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         session.execute(update(User).where(User.id == admin_id).values(role=UserRole.ADMIN))
 
     data = client.get(f"/api/deals/{deal_id}", headers=_headers_of(admin_id)).json()["data"]

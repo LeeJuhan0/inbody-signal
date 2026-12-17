@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from datetime import date, timedelta
 
@@ -5,18 +6,18 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 
-from app.clients import postgres
 from app.core import clock
 from app.signals.models import SignalEval
 from scripts import import_research_dataset
+from tests import database
 
 
 @pytest.fixture
 def research_dataset(monkeypatch: pytest.MonkeyPatch) -> None:
     """연구 데이터 79건을 오늘 확정된 것으로 옮겨 두기"""
     monkeypatch.setattr(sys, "argv", ["import_research_dataset"])
-    import_research_dataset.main()
-    with postgres.transaction() as session:
+    asyncio.run(import_research_dataset.main())
+    with database.transaction() as session:
         session.execute(update(SignalEval).values(confirmed_at=clock.today_kst()))
 
 
@@ -77,7 +78,7 @@ def test_규칙이_틀린_기사는_유형_순서로_여덟_줄이다(
 def test_기간_밖의_평가_행은_세지_않고_표본이_적으면_알린다(
     client: TestClient, admin_headers: dict[str, str], research_dataset: None
 ):
-    with postgres.transaction() as session:
+    with database.transaction() as session:
         two_years_ago = clock.today_kst() - timedelta(days=730)
         session.execute(update(SignalEval).values(confirmed_at=two_years_ago))
 

@@ -10,13 +10,13 @@ from app.auth.enums import IdentityProvider
 from app.auth.models import User, UserIdentity
 from app.bids.enums import ProcurementStatus
 from app.bids.models import BidNotice, SignalProcurement
-from app.clients import postgres
 from app.core import clock, ids
 from app.core.config import get_settings
 from app.deals.models import Deal
 from app.main import create_app
 from app.signals.enums import AnalysisStatus, TopicType
 from app.signals.models import Comment, Signal, SignalAnalysis, SignalChunk, SignalMark
+from tests import database
 
 TEST_PASSWORD = "correct-horse-battery"
 
@@ -33,7 +33,7 @@ def make_user() -> Callable[..., UUID]:
 
     def _make(login_id: str = "hong", is_active: bool = True) -> UUID:
         """사용자와 로그인 수단 저장"""
-        with postgres.transaction() as session:
+        with database.transaction() as session:
             user = User(name="홍길동", is_active=is_active)
             session.add(user)
             session.flush()
@@ -80,7 +80,7 @@ def make_signal() -> Callable[..., UUID]:
         today = clock.today_kst()
         signal_id = ids.new_id()
         open_date = today + timedelta(days=days_until_open) if days_until_open is not None else None
-        with postgres.transaction() as session:
+        with database.transaction() as session:
             session.add(
                 Signal(
                     id=signal_id,
