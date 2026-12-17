@@ -20,16 +20,16 @@ def _patch_get(monkeypatch: pytest.MonkeyPatch, response: Any) -> list[dict[str,
     return sent
 
 
-def test_최신순으로_검색해_원문_주소를_돌려주고_없으면_네이버_주소를_쓴다(monkeypatch: pytest.MonkeyPatch):
+def test_최신순으로_검색해_원문_주소와_태그_없는_제목을_돌려주고_없으면_네이버_주소를_쓴다(monkeypatch: pytest.MonkeyPatch):
     items = [
-        {"originallink": "https://news.example.com/1", "link": "https://n.news.naver.com/1"},
-        {"originallink": "", "link": "https://n.news.naver.com/2"},
+        {"originallink": "https://news.example.com/1", "link": "https://n.news.naver.com/1", "title": "횡성 <b>치유의 숲</b> &quot;첫 삽&quot;"},
+        {"originallink": "", "link": "https://n.news.naver.com/2", "title": "개소"},
     ]
     sent = _patch_get(monkeypatch, lambda request: httpx2.Response(200, json={"items": items}, request=request))
 
     urls = asyncio.run(naver.search_news("치유의 숲", 500))
 
-    assert urls == ["https://news.example.com/1", "https://n.news.naver.com/2"]
+    assert urls == [("https://news.example.com/1", '횡성 치유의 숲 "첫 삽"'), ("https://n.news.naver.com/2", "개소")]
     assert sent[0]["params"] == {"query": "치유의 숲", "display": 100, "sort": "date"}
     assert set(sent[0]["headers"]) == {"X-NCP-APIGW-API-KEY-ID", "X-NCP-APIGW-API-KEY"}
 

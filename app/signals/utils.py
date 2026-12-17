@@ -356,3 +356,8 @@ def _predict(
 def is_article_url(url: str) -> bool:
     """기사 넣기가 받는 형식의 주소인지"""
     return _ARTICLE_URL.fullmatch(url) is not None
+
+
+def is_keyword_in_title(keyword: str, title: str) -> bool:
+    """띄어쓰기를 무시하고 제목에 검색어가 있는지"""
+    return "".join(keyword.split()) in "".join(title.split())

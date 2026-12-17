@@ -424,11 +424,11 @@ async def submit_signal(session: AsyncSession, user_id: UUID | None, request: Si
 
 
 async def search_news(limit: int) -> list[str]:
-    """시설 유형 검색어마다 최신 기사 주소를 모아 중복 없이"""
+    """제목에 시설 유형 검색어가 있는 최신 기사 주소"""
     urls: dict[str, None] = {}
     for keyword in utils.NEWS_KEYWORDS:
-        for url in await naver.search_news(keyword, limit):
-            if utils.is_article_url(url):
+        for url, title in await naver.search_news(keyword, limit):
+            if utils.is_article_url(url) and utils.is_keyword_in_title(keyword, title):
                 urls.setdefault(url)
     return list(urls)
 
