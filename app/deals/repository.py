@@ -68,13 +68,7 @@ async def save_result(
 ) -> DealResult:
     """영업 건의 결과를 새로 넣거나 덮어쓰기"""
     result = await session.get(DealResult, deal_id) or DealResult(deal_id=deal_id)
-    result.inbody_won = inbody_won
-    result.org_purchased = org_purchased
-    result.purchase_route = purchase_route
-    result.bid_notice_no = bid_notice_no
-    result.contract_amount_krw = contract_amount_krw
-    result.note = note
-    result.updated_at = recorded_at
+    result.record(inbody_won, org_purchased, purchase_route, bid_notice_no, contract_amount_krw, note, recorded_at)
     session.add(result)
     await session.flush()
     return result

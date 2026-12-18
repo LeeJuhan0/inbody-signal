@@ -197,7 +197,7 @@ async def get_signal_for_update(session: AsyncSession, signal_id: UUID) -> Signa
 async def save_restore(session: AsyncSession, signal: Signal, restored_by_id: UUID) -> SignalRestore:
     """무관 되돌리기 기록 저장"""
     restore = SignalRestore(signal_id=signal.id, restored_by_id=restored_by_id)
-    signal.restore = restore
+    signal.set_restore(restore)
     await session.flush()
     return restore
 
@@ -205,7 +205,7 @@ async def save_restore(session: AsyncSession, signal: Signal, restored_by_id: UU
 async def save_override(session: AsyncSession, signal: Signal, set_by: User, tier: Tier) -> None:
     """담당자가 정한 단계를 새로 저장"""
     await delete_override(session, signal)
-    signal.override = SignalOverride(signal_id=signal.id, set_by_id=set_by.id, set_by=set_by, tier=tier)
+    signal.set_override(SignalOverride(signal_id=signal.id, set_by_id=set_by.id, set_by=set_by, tier=tier))
     await session.flush()
     return None
 
@@ -214,7 +214,7 @@ async def delete_override(session: AsyncSession, signal: Signal) -> None:
     """담당자가 정한 단계 삭제"""
     if signal.override is not None:
         await session.delete(signal.override)
-        signal.override = None
+        signal.set_override(None)
         await session.flush()
     return None
 
