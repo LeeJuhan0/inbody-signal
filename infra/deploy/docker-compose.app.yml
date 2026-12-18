@@ -1,0 +1,22 @@
+# 프라이빗 서브넷의 앱 서버: DB 와 웹서버. 8000 은 nginx 서버의 보안 그룹에만 열려 있다.
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: signal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: signal
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  api:
+    image: ${IMAGE}:api-${TAG}
+    restart: unless-stopped
+    depends_on: [postgres]
+    ports: ["8000:8000"]
+    volumes:
+      - ./app.env:/srv/.env:ro
+
+volumes:
+  postgres-data:

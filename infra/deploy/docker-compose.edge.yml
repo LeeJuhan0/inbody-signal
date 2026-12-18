@@ -1,0 +1,10 @@
+# 퍼블릭 서브넷의 nginx 서버: 화면 파일을 주고 /api 를 앱 서버로 넘긴다.
+services:
+  web:
+    image: ${IMAGE}:web-${TAG}
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    extra_hosts: ["api:${APP_HOST}"]
+    volumes:
+      - ./certs:/etc/nginx/certs:ro
+      - ./acme:/var/www/acme:ro
