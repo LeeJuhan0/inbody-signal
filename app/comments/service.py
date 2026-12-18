@@ -19,8 +19,9 @@ async def list_comments(session: AsyncSession, user_id: UUID, signal_id: UUID, p
     await repository.ensure_signal(session, signal_id)
     comments = await repository.list_comments(session, signal_id, (page - 1) * size, size)
     total_items = (await repository.count_comments(session, [signal_id])).get(signal_id, 0)
+    names = await auth_repository.list_user_names(session, [comment.author_id for comment in comments])
     return ListData(
-        items=[_comment_out(comment, comment.author.name, user_id) for comment in comments],
+        items=[_comment_out(comment, names[comment.author_id], user_id) for comment in comments],
         page=PageOut(page=page, size=size, total_items=total_items, total_pages=total_pages(total_items, size)),
     )
 

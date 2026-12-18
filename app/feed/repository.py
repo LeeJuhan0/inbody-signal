@@ -2,17 +2,17 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy import Select, column, delete, func, select, table, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import aliased, joinedload
 
 from app.auth.models import User
+from app.bids.models import SignalProcurement
 from app.cases import utils as cases_utils
-from app.cases.models import SignalSimilarCase
 from app.cases.models import SignalChunk
-from app.core.exceptions import SignalNotFoundError
 from app.feed.enums import AnalysisStatus, ClusterAction, Tier
+from app.feed.exceptions import SignalNotFoundError
 from app.feed.models import (
     SignalIngest,
     Signal,
@@ -22,6 +22,7 @@ from app.feed.models import (
     SignalMark,
     SignalOverride,
     SignalRestore,
+    TierFacts,
 )
 
 
@@ -33,9 +34,7 @@ def _analyzed_signals() -> Select[tuple[Signal]]:
         .options(
             joinedload(Signal.analysis),
             joinedload(Signal.restore),
-            joinedload(Signal.override).joinedload(SignalOverride.set_by),
-            joinedload(Signal.procurement),
-            joinedload(Signal.deal),
+            joinedload(Signal.override),
         )
     )
 
@@ -57,6 +56,31 @@ async def list_analyzed_signals(session: AsyncSession, facility_type: str | None
     if facility_type is not None:
         statement = statement.where(Signal.analysis.has(SignalAnalysis.facility_type == facility_type))
     return list((await session.scalars(statement)).unique())
+
+
+async def list_tier_facts(session: AsyncSession, signal_ids: list[UUID]) -> dict[UUID, TierFacts]:
+    """기사별 판정용 값, 조달 대조와 담당자와 단계를 정한 사람"""
+    deals = table("deals", column("signal_id"), column("owner_id"))
+    owner = aliased(User)
+    setter = aliased(User)
+    statement = (
+        select(Signal.id, SignalProcurement.status, SignalProcurement.first_notice_date, owner.name, setter.name)
+        .outerjoin(SignalProcurement, SignalProcurement.signal_id == Signal.id)
+        .outerjoin(deals, deals.c.signal_id == Signal.id)
+        .outerjoin(owner, owner.id == deals.c.owner_id)
+        .outerjoin(SignalOverride, SignalOverride.signal_id == Signal.id)
+        .outerjoin(setter, setter.id == SignalOverride.set_by_id)
+        .where(Signal.id.in_(signal_ids))
+    )
+    return {
+        signal_id: TierFacts(status, notice_date, owner_name, setter_name)
+        for signal_id, status, notice_date, owner_name, setter_name in await session.execute(statement)
+    }
+
+
+async def get_tier_facts(session: AsyncSession, signal_id: UUID) -> TierFacts:
+    """기사 한 건의 판정용 값"""
+    return (await list_tier_facts(session, [signal_id])).get(signal_id, TierFacts())
 
 
 async def list_marks(session: AsyncSession, user_id: UUID, signal_ids: list[UUID]) -> list[SignalMark]:
@@ -84,9 +108,7 @@ async def get_signal_for_update(session: AsyncSession, signal_id: UUID) -> Signa
         .options(
             joinedload(Signal.analysis),
             joinedload(Signal.restore),
-            joinedload(Signal.override).joinedload(SignalOverride.set_by),
-            joinedload(Signal.procurement),
-            joinedload(Signal.deal),
+            joinedload(Signal.override),
         )
     )
     signal = (await session.scalars(statement)).unique().one_or_none()
@@ -105,10 +127,10 @@ async def save_restore(session: AsyncSession, signal: Signal, restored_by_id: UU
     return restore
 
 
-async def save_override(session: AsyncSession, signal: Signal, set_by: User, tier: Tier) -> None:
+async def save_override(session: AsyncSession, signal: Signal, set_by_id: UUID, tier: Tier) -> None:
     """담당자가 정한 단계를 새로 저장"""
     await delete_override(session, signal)
-    signal.set_override(SignalOverride(signal_id=signal.id, set_by_id=set_by.id, set_by=set_by, tier=tier))
+    signal.set_override(SignalOverride(signal_id=signal.id, set_by_id=set_by_id, tier=tier))
     await session.flush()
     return None
 
@@ -149,28 +171,11 @@ async def lock_signal(session: AsyncSession, signal_id: UUID) -> Signal:
     return signal
 
 
-async def save_analysis(
-    session: AsyncSession, signal_id: UUID, values: dict[str, Any], chunks: list[tuple[str, str, list[float]]]
-) -> None:
-    """분석 값과 이력, 청크를 새로 저장"""
-    await session.execute(delete(SignalChunk).where(SignalChunk.signal_id == signal_id))
+async def save_analysis(session: AsyncSession, signal_id: UUID, values: dict[str, Any]) -> None:
+    """분석 값과 이력을 새로 저장"""
     await session.execute(delete(SignalAnalysis).where(SignalAnalysis.signal_id == signal_id))
     session.add(SignalAnalysis(signal_id=signal_id, **values))
     session.add(SignalAnalysisHistory(signal_id=signal_id, **values))
-    session.add_all(
-        SignalChunk(signal_id=signal_id, slot=slot, text=text, embedding=embedding) for slot, text, embedding in chunks
-    )
-    await session.flush()
-    return None
-
-
-async def replace_similar_cases(session: AsyncSession, signal_id: UUID, case_ids: list[UUID]) -> None:
-    """기사의 참고 사례를 순위대로 다시 저장"""
-    await session.execute(delete(SignalSimilarCase).where(SignalSimilarCase.signal_id == signal_id))
-    session.add_all(
-        SignalSimilarCase(signal_id=signal_id, rank=rank, signal_eval_id=case_id)
-        for rank, case_id in enumerate(case_ids, start=1)
-    )
     await session.flush()
     return None
 

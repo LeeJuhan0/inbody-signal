@@ -21,15 +21,13 @@ type DealFact = tuple[Deal, str, Signal, SignalAnalysis | None, date | None, Dea
 
 
 async def list_signals_created(session: AsyncSession, start: datetime, end: datetime) -> list[Signal]:
-    """기간에 올라온 분석 끝난 기사와 판정용 관계"""
+    """기간에 올라온 분석 끝난 기사와 하위 값"""
     statement = (
         select(Signal)
         .where(Signal.analysis_status == AnalysisStatus.DONE, Signal.created_at >= start, Signal.created_at < end)
         .options(
             joinedload(Signal.analysis),
             joinedload(Signal.restore),
-            joinedload(Signal.procurement),
-            joinedload(Signal.deal).joinedload(Deal.owner),
         )
     )
     return list((await session.scalars(statement)).unique())

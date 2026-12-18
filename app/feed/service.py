@@ -1,14 +1,15 @@
 import asyncio
 from collections import Counter
+from functools import partial
 from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import repository as auth_repository
 from app.bids import service as bids_service
 from app.cases import repository as cases_repository
+from app.cases import service as cases_service
 from app.clients import article as article_client
 from app.clients import bedrock, naver
 from app.core import clock, ids
@@ -16,7 +17,7 @@ from app.core.config import get_settings
 from app.core.exceptions import RateLimitedError
 from app.core.schemas import PageOut, total_pages
 from app.organizations import utils as organizations_utils
-from app.organizations import repository as organizations_repository
+from app.organizations import service as organizations_service
 from app.feed import repository, utils
 from app.feed.enums import AnalysisStatus, ClusterAction, LoweredReason, Tier
 from app.feed.exceptions import (
@@ -59,11 +60,13 @@ async def list_feed(session: AsyncSession, user_id: UUID, tier: Tier, facility_t
     today = clock.today_kst()
     now_window_months = get_settings().now_window_months
     signals = await repository.list_analyzed_signals(session, facility_type)
-    judged = [(signal, signal.judge_feed_tier(today, now_window_months)) for signal in signals]
+    facts = await repository.list_tier_facts(session, [signal.id for signal in signals])
+    owned_ids = {signal_id for signal_id, fact in facts.items() if fact.owner_name is not None}
+    judged = [(signal, signal.judge_feed_tier(today, now_window_months, facts[signal.id])) for signal in signals]
     clusters: dict[UUID, list[tuple[Signal, TierJudgment]]] = {}
     for pair in judged:
         clusters.setdefault(pair[0].cluster_id, []).append(pair)
-    judged = [min(members, key=_representative_key) for members in clusters.values()]
+    judged = [min(members, key=partial(_representative_key, owned_ids)) for members in clusters.values()]
     counts = Counter(judgment.tier for _, judgment in judged)
     in_tab = sorted(
         (pair for pair in judged if pair[1].tier == tier),
@@ -121,7 +124,8 @@ async def get_signal_detail(session: AsyncSession, user_id: UUID, signal_id: UUI
     """펼친 카드 한 장, 근거와 유심히 볼 부분과 참고 사례"""
     today = clock.today_kst()
     signal = await repository.get_analyzed_signal(session, signal_id)
-    judgment = signal.judge_feed_tier(today, get_settings().now_window_months)
+    facts = await repository.get_tier_facts(session, signal_id)
+    judgment = signal.judge_feed_tier(today, get_settings().now_window_months, facts)
     card = (await _cards(session, user_id, [(signal, judgment)], today))[0]
     return SignalDetailOut(
         **dict(card),
@@ -135,15 +139,17 @@ async def restore_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) 
     today = clock.today_kst()
     now_window_months = get_settings().now_window_months
     signal = await repository.get_signal_for_update(session, signal_id)
+    facts = await repository.get_tier_facts(session, signal_id)
+    judgment = signal.judge_tier(today, now_window_months, facts)
 
-    if signal.override is None and signal.judge_tier(today, now_window_months).lowered_reason != LoweredReason.IRRELEVANT:
+    if signal.override is None and judgment.lowered_reason != LoweredReason.IRRELEVANT:
         raise SignalNotRestorableError()
 
     if signal.override is not None:
         await repository.delete_override(session, signal)
     else:
         await repository.save_restore(session, signal, user_id)
-    judgment = signal.judge_feed_tier(today, now_window_months)
+    judgment = signal.judge_feed_tier(today, now_window_months, facts)
     return RestoreOut(
         signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
     )
@@ -164,12 +170,14 @@ async def _override_tier(session: AsyncSession, user_id: UUID, signal_id: UUID, 
     today = clock.today_kst()
     now_window_months = get_settings().now_window_months
     signal = await repository.get_signal_for_update(session, signal_id)
+    facts = await repository.get_tier_facts(session, signal_id)
 
-    if signal.judge_feed_tier(today, now_window_months).tier == tier:
+    if signal.judge_feed_tier(today, now_window_months, facts).tier == tier:
         raise SignalAlreadyInTierError()
 
-    await repository.save_override(session, signal, await auth_repository.get_user(session, user_id), tier)
-    judgment = signal.judge_feed_tier(today, now_window_months)
+    await repository.save_override(session, signal, user_id, tier)
+    facts = await repository.get_tier_facts(session, signal_id)
+    judgment = signal.judge_feed_tier(today, now_window_months, facts)
     return RestoreOut(
         signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
     )
@@ -185,7 +193,7 @@ async def update_department(
         raise OrganizationNotIdentifiedError()
 
     facility_type = signal.analysis.facility_type or organizations_utils.COMMON_FACILITY_TYPE
-    await organizations_repository.save_user_department(
+    await organizations_service.save_user_department(
         session, signal.analysis.organization_id, facility_type, request.name, request.phone, user_id
     )
     return DepartmentUpdateOut(signal_id=signal.id, name=request.name, phone=request.phone)
@@ -220,9 +228,11 @@ async def split_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID) -
     return ClusterOut(signal_id=signal.id, duplicates=[])
 
 
-def _representative_key(pair: tuple[Signal, TierJudgment]) -> Any:
+def _representative_key(owned_ids: set[UUID], pair: tuple[Signal, TierJudgment]) -> Any:
     """묶음 안에서 카드로 보일 기사를 고르는 순서"""
-    return utils.representative_key(pair[0].override is not None, pair[0].deal is not None, pair[1].tier, _feed_sort_key(pair))
+    return utils.representative_key(
+        pair[0].override is not None, pair[0].id in owned_ids, pair[1].tier, _feed_sort_key(pair)
+    )
 
 
 def _feed_sort_key(pair: tuple[Signal, TierJudgment]) -> Any:
@@ -418,13 +428,14 @@ async def save_analysis(
 
     signal.correct_published_at(published_at, clock.today_kst())
     org_name = values["org_name"]
-    organization_id = await organizations_repository.get_or_create_organization(session, org_name) if org_name else None
+    organization_id = await organizations_service.get_or_create_organization(session, org_name) if org_name else None
     rows = [(slot, chunk, vector) for (slot, chunk), vector in zip(chunks.items(), vectors, strict=True)]
-    await repository.save_analysis(session, signal_id, values | {"organization_id": organization_id}, rows)
+    await repository.save_analysis(session, signal_id, values | {"organization_id": organization_id})
+    await cases_service.replace_signal_chunks(session, signal_id, rows)
     candidates = await cases_repository.list_eval_embeddings(session, signal.article_url)
     query = dict(zip(chunks, vectors, strict=True))
     case_ids = await asyncio.to_thread(utils.rank_similar_cases, query, candidates, _SIMILAR_CASE_COUNT)
-    await repository.replace_similar_cases(session, signal_id, case_ids)
+    await cases_service.replace_similar_cases(session, signal_id, case_ids)
     window = timedelta(days=utils.DUPLICATE_WINDOW_DAYS)
     nearby = await repository.list_duplicate_candidates(
         session, signal_id, signal.published_at - window, signal.published_at + window
