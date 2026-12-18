@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     data_go_kr_key: str = ""
     naver_client_id: str = ""
     naver_client_secret: str = ""
+    internal_token: str = ""
 
 
 @lru_cache
