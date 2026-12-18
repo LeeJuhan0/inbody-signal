@@ -1,5 +1,6 @@
 #!/bin/bash
-# 시연용 AWS 리소스를 한 번 만든다. GitHub Actions 의 infra 워크플로가 저장소 시크릿의 키로 돌린다.
+# 시연용 AWS 리소스를 한 번 만든다. 관리자 자격으로, 저장소 루트에서: AWS_PROFILE=<프로필> infra/aws/up.sh
+# 비밀 값이 찍히므로 bash -x 로 돌리지 않는다.
 # 다시 돌려도 이미 있는 것은 건너뛴다. EC2 는 Name 태그로 찾는다.
 set -euo pipefail
 export AWS_DEFAULT_REGION=ap-northeast-2 AWS_PAGER=""
@@ -69,13 +70,25 @@ if ! aws ssm get-parameter --name $PARAMS/JWT_PRIVATE_KEY > /dev/null 2>&1; then
   put JWT_PUBLIC_KEY "$(openssl rsa -pubout 2> /dev/null <<< "$KEY")"
   put JWT_KEY_ID "$(openssl rand -hex 8)"
 fi
+PROFILE=$AWS_PROFILE; set -a; . ./.env; set +a; export AWS_PROFILE=$PROFILE
 put NAVER_CLIENT_ID "$NAVER_CLIENT_ID"
 put NAVER_CLIENT_SECRET "$NAVER_CLIENT_SECRET"
 put DATA_GO_KR_KEY "$DATA_GO_KR_KEY"
 put ALLOWED_ORIGINS "https://$IP"
 put BACKUP_BUCKET "$BUCKET"
 
-# 로컬의 Bedrock 용 사용자가 초기 덤프만 올릴 수 있게 한다(seed/ 아래 쓰기만)
-aws iam put-user-policy --user-name inbody-signal-bedrock --policy-name seed-upload --policy-document \
-  "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"s3:PutObject\",\"Resource\":\"arn:aws:s3:::$BUCKET/seed/*\"}]}"
+# GitHub Actions 배포 전용 사용자: ECR 푸시와 이 EC2 에 SSM 명령 보내기만. 키는 찍지 않고 저장소 시크릿에 바로 넣는다.
+if ! aws iam get-user --user-name $NAME-deploy > /dev/null 2>&1; then
+  aws iam create-user --user-name $NAME-deploy > /dev/null
+  KEYS=$(aws iam create-access-key --user-name $NAME-deploy --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text)
+  printf %s "$(cut -f1 <<< "$KEYS")" | gh secret set AWS_ACCESS_KEY_ID > /dev/null
+  printf %s "$(cut -f2 <<< "$KEYS")" | gh secret set AWS_SECRET_ACCESS_KEY > /dev/null
+fi
+aws iam put-user-policy --user-name $NAME-deploy --policy-name deploy --policy-document "$(jq -cn --arg a "$ACCOUNT" --arg i "$INSTANCE" '{Version:"2012-10-17",Statement:[
+  {Effect:"Allow",Action:["ecr:GetAuthorizationToken","ec2:DescribeInstances","ssm:GetCommandInvocation"],Resource:"*"},
+  {Effect:"Allow",Action:["ecr:BatchCheckLayerAvailability","ecr:InitiateLayerUpload","ecr:UploadLayerPart","ecr:CompleteLayerUpload","ecr:PutImage","ecr:BatchGetImage","ecr:GetDownloadUrlForLayer"],Resource:("arn:aws:ecr:ap-northeast-2:"+$a+":repository/inbody-signal")},
+  {Effect:"Allow",Action:"ssm:SendCommand",Resource:[("arn:aws:ec2:ap-northeast-2:"+$a+":instance/"+$i),"arn:aws:ssm:ap-northeast-2::document/AWS-RunShellScript"]}]}')"
+
+# 로컬에 쌓은 기사: 첫 배포가 빈 DB 에 복원한다(분석을 다시 돌리지 않는다)
+docker exec inbody-signal-postgres-1 pg_dump -U signal -Fc signal | aws s3 cp - "s3://$BUCKET/seed/signal.dump"
 echo "완료: https://$IP"
