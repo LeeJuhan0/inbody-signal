@@ -24,7 +24,7 @@ _DOMAIN_LEVELS = {
 _LAYERS = {"router", "schemas", "service", "repository", "utils", "enums", "models", "exceptions"}
 _FORBIDDEN_LAYERS = {
     "router": {"repository", "models"},
-    "schemas": {"router", "service", "repository", "models"},
+    "schemas": {"router", "service", "repository"},
     "service": {"router"},
     "repository": {"router", "service"},
     "utils": {"router", "service", "repository"},
@@ -346,6 +346,78 @@ def _context_calls(module: _Module) -> list[str]:
     return found
 
 
+def _repository_operations(module: _Module) -> list[str]:
+    """repository 안에서 파이썬으로 하는 계산과 정리"""
+    if module.layer != "repository":
+        return []
+
+    found = []
+    for node in ast.walk(module.tree):
+        is_method = isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        if is_method and (_root_name(node.func) == "math" or node.func.attr in {"strip", "lower", "upper"}):
+            found.append(f"{module.name}:{node.lineno} repository 는 값을 계산하거나 정리하지 않는다")
+        is_comprehension = isinstance(node, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp)
+        if is_comprehension and any(generator.ifs for generator in node.generators):
+            found.append(f"{module.name}:{node.lineno} 조건은 SQL 의 where 로 건다")
+    return found
+
+
+def _out_assembly(module: _Module) -> list[str]:
+    """schemas 밖에서 응답 스키마를 키워드로 조립하는 호출"""
+    if module.package not in _DOMAINS or module.layer == "schemas":
+        return []
+
+    found = []
+    for node in ast.walk(module.tree):
+        is_schema = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id.endswith(("Out", "Data"))
+        if is_schema and node.keywords:
+            found.append(f"{module.name}:{node.lineno} 응답은 스키마의 of 나 model_validate 로 조립한다")
+    return found
+
+
+def _decorators(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[tuple[str, str]]:
+    """데코레이터 이름과 mode 값을 위에서부터"""
+    found = []
+    for decorator in node.decorator_list:
+        call = decorator if isinstance(decorator, ast.Call) else None
+        name = _root_name(call.func if call else decorator)
+        modes = [keyword.value.value for keyword in call.keywords if keyword.arg == "mode"] if call else []
+        found.append((name, modes[0] if modes else ""))
+    return found
+
+
+def _validators(module: _Module) -> list[str]:
+    """검증기와 computed_field 의 데코레이터 순서와 모드"""
+    found = []
+    for owner in _classes(module):
+        for node in owner.body:
+            if not isinstance(node, ast.FunctionDef):
+                continue
+
+            decorators = _decorators(node)
+            names = [name for name, _ in decorators]
+            modes = dict(decorators)
+            where = f"{module.name}:{node.lineno}"
+            if "field_validator" in names:
+                mode = modes["field_validator"]
+                if names[names.index("field_validator") + 1 :][:1] != ["classmethod"]:
+                    found.append(f"{where} field_validator 바로 아래에 classmethod 를 쓴다")
+                if mode in {"wrap", "plain", "after"}:
+                    found.append(f"{where} field_validator 의 mode 는 적지 않거나 before 만 쓴다")
+                if mode == "before" and module.package != "clients":
+                    found.append(f"{where} before 검증기는 clients 의 스키마에만 둔다")
+                if mode == "before" and ast.unparse(node.args.args[1].annotation or ast.Name("")) != "object":
+                    found.append(f"{where} before 검증기의 인자 타입은 object 로 적는다")
+            if "model_validator" in names and (modes["model_validator"] == "before") != ("classmethod" in names):
+                found.append(f"{where} model_validator 는 before 일 때만 classmethod 를 붙인다")
+            if "computed_field" in names:
+                if names[names.index("computed_field") + 1 :][:1] != ["property"] or node.returns is None:
+                    found.append(f"{where} computed_field 바로 아래에 property 를 쓰고 반환 타입을 적는다")
+                if owner.name.endswith("Request") or "clock" in {_root_name(call.func) for call in ast.walk(node) if isinstance(call, ast.Call)}:
+                    found.append(f"{where} computed_field 는 응답 스키마에서 같은 응답의 값만 쓴다")
+    return found
+
+
 _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _layer_direction,
     _domain_direction,
@@ -359,6 +431,9 @@ _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _state_changes,
     _aggregates,
     _context_calls,
+    _repository_operations,
+    _validators,
+    _out_assembly,
 ]
 
 _BAD_SAMPLES = [
@@ -408,6 +483,20 @@ _BAD_SAMPLES = [
     (_aggregates, "app/core/models.py", "class Signal(Base):\n    __tablename__ = 'signals'\n"),
     (_aggregates, "app/core/enums.py", "class Tier(StrEnum):\n    NOW = 'now'\n"),
     (_context_calls, "app/deals/service.py", "async def f() -> None:\n    await cases_repository.save_signal_eval(1)\n"),
+    (_repository_operations, "app/feed/repository.py", "def f(keyword: str) -> str:\n    return keyword.strip()\n"),
+    (_repository_operations, "app/feed/repository.py", "import math\ndef f(total: int) -> int:\n    return math.ceil(total / 10)\n"),
+    (_repository_operations, "app/feed/repository.py", "def f(rows: list[int]) -> list[int]:\n    return [row for row in rows if row]\n"),
+    (_validators, "app/feed/schemas.py", "class XRequest(CamelModel):\n    @classmethod\n    @field_validator('memo')\n    def _f(cls, value: str) -> str:\n        return value\n"),
+    (_validators, "app/feed/schemas.py", "class XRequest(CamelModel):\n    @field_validator('memo', mode='after')\n    @classmethod\n    def _f(cls, value: str) -> str:\n        return value\n"),
+    (_validators, "app/feed/schemas.py", "class XRequest(CamelModel):\n    @field_validator('memo', mode='wrap')\n    @classmethod\n    def _f(cls, value: str) -> str:\n        return value\n"),
+    (_validators, "app/feed/schemas.py", "class XRequest(CamelModel):\n    @field_validator('day', mode='before')\n    @classmethod\n    def _f(cls, value: object) -> object:\n        return value\n"),
+    (_validators, "app/clients/g2b.py", "class XRow(BaseModel):\n    @field_validator('day', mode='before')\n    @classmethod\n    def _f(cls, value: str) -> object:\n        return value\n"),
+    (_validators, "app/feed/schemas.py", "class XRequest(CamelModel):\n    @model_validator(mode='after')\n    @classmethod\n    def _f(cls, value: object) -> object:\n        return value\n"),
+    (_validators, "app/feed/schemas.py", "class XOut(CamelModel):\n    @computed_field\n    def total(self) -> int:\n        return 1\n"),
+    (_validators, "app/feed/schemas.py", "class XOut(CamelModel):\n    @computed_field\n    @property\n    def total(self):\n        return 1\n"),
+    (_validators, "app/feed/schemas.py", "class XRequest(CamelModel):\n    @computed_field\n    @property\n    def total(self) -> int:\n        return 1\n"),
+    (_out_assembly, "app/feed/service.py", "def f(signal: object) -> object:\n    return SignalOut(id=signal.id)\n"),
+    (_out_assembly, "app/feed/router.py", "def f(page: int) -> object:\n    return FeedData(items=[], page=page)\n"),
     (_test_names, "tests/app/feed/test_utils.py", "def test_tier_now() -> None:\n    pass\n"),
     (_test_names, "tests/nowhere/test_utils.py", "def test_단계_판정() -> None:\n    pass\n"),
 ]

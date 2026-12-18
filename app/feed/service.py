@@ -15,7 +15,6 @@ from app.clients import bedrock, naver
 from app.core import clock, ids
 from app.core.config import get_settings
 from app.core.exceptions import RateLimitedError
-from app.core.schemas import PageOut, total_pages
 from app.organizations import utils as organizations_utils
 from app.organizations import service as organizations_service
 from app.feed import repository, utils
@@ -30,12 +29,10 @@ from app.feed.exceptions import (
     SignalNotClusteredError,
     SignalNotRestorableError,
 )
-from app.feed.models import Signal, SignalMark, TierJudgment
+from app.feed.models import Signal, TierJudgment
 from app.feed.schemas import (
     CollectedAnalysisRequest,
     CollectedOut,
-    ArticleDepartmentOut,
-    AnalysisErrorOut,
     AnalysisOut,
     SignalSubmitRequest,
     SignalDetailOut,
@@ -43,9 +40,7 @@ from app.feed.schemas import (
     ClusterRequest,
     DepartmentRequest,
     DepartmentUpdateOut,
-    DuplicateOut,
     FeedData,
-    MarksOut,
     RestoreOut,
     SignalCardOut,
     TierCountsOut,
@@ -75,13 +70,8 @@ async def list_feed(session: AsyncSession, user_id: UUID, tier: Tier, facility_t
     on_page = in_tab[(page - 1) * size : page * size]
 
     items = await _cards(session, user_id, on_page, today)
-    return FeedData(
-        counts=TierCountsOut(now=counts[Tier.NOW], watch=counts[Tier.WATCH], lowered=counts[Tier.LOWERED]),
-        items=items,
-        page=PageOut(
-            page=page, size=size, total_items=len(in_tab), total_pages=total_pages(len(in_tab), size)
-        ),
-    )
+    tier_counts = TierCountsOut.of(counts[Tier.NOW], counts[Tier.WATCH], counts[Tier.LOWERED])
+    return FeedData.of(tier_counts, items, page, size, len(in_tab))
 
 
 async def _cards(
@@ -91,33 +81,7 @@ async def _cards(
     signal_ids = [signal.id for signal, _ in on_page]
     marks = {mark.signal_id: mark for mark in await repository.list_marks(session, user_id, signal_ids)}
     members = await repository.list_cluster_members(session, [signal.cluster_id for signal, _ in on_page])
-
-    return [
-        SignalCardOut(
-            id=signal.id,
-            title=signal.title,
-            publisher=signal.publisher,
-            published_at=signal.published_at,
-            org_name=signal.analysis.org_name if signal.analysis else None,
-            facility_type=signal.analysis.facility_type if signal.analysis else None,
-            topic_type=signal.analysis.topic_type if signal.analysis else None,
-            tier=judgment.tier,
-            tier_reason=judgment.reason,
-            lowered_reason=judgment.lowered_reason,
-            expected_open_date=_open_date(signal),
-            expected_open_text=signal.analysis.expected_open_text if signal.analysis else None,
-            budget_stage=signal.analysis.budget_stage if signal.analysis else None,
-            budget_amount_krw=signal.analysis.budget_amount_krw if signal.analysis else None,
-            days_until_open=_days_until(_open_date(signal), today),
-            organization_id=signal.analysis.organization_id if signal.analysis else None,
-            article_department=_article_department_out(signal),
-            my_marks=_marks_out(marks.get(signal.id)),
-            article_url=signal.article_url,
-            duplicates=_duplicates_out(signal, members),
-            overridden=signal.override is not None,
-        )
-        for signal, judgment in on_page
-    ]
+    return [SignalCardOut.of(signal, judgment, marks.get(signal.id), members, today) for signal, judgment in on_page]
 
 
 async def get_signal_detail(session: AsyncSession, user_id: UUID, signal_id: UUID) -> SignalDetailOut:
@@ -126,12 +90,9 @@ async def get_signal_detail(session: AsyncSession, user_id: UUID, signal_id: UUI
     signal = await repository.get_analyzed_signal(session, signal_id)
     facts = await repository.get_tier_facts(session, signal_id)
     judgment = signal.judge_feed_tier(today, get_settings().now_window_months, facts)
-    card = (await _cards(session, user_id, [(signal, judgment)], today))[0]
-    return SignalDetailOut(
-        **dict(card),
-        evidence_sentence=signal.analysis.evidence_sentence if signal.analysis else None,
-        keywords=(signal.analysis.keywords if signal.analysis else None) or [],
-    )
+    marks = await repository.list_marks(session, user_id, [signal.id])
+    members = await repository.list_cluster_members(session, [signal.cluster_id])
+    return SignalDetailOut.of(signal, judgment, marks[0] if marks else None, members, today)
 
 
 async def restore_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> RestoreOut:
@@ -150,9 +111,7 @@ async def restore_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) 
     else:
         await repository.save_restore(session, signal, user_id)
     judgment = signal.judge_feed_tier(today, now_window_months, facts)
-    return RestoreOut(
-        signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
-    )
+    return RestoreOut.of(signal.id, judgment)
 
 
 async def hold_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> RestoreOut:
@@ -178,9 +137,7 @@ async def _override_tier(session: AsyncSession, user_id: UUID, signal_id: UUID, 
     await repository.save_override(session, signal, user_id, tier)
     facts = await repository.get_tier_facts(session, signal_id)
     judgment = signal.judge_feed_tier(today, now_window_months, facts)
-    return RestoreOut(
-        signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
-    )
+    return RestoreOut.of(signal.id, judgment)
 
 
 async def update_department(
@@ -196,7 +153,7 @@ async def update_department(
     await organizations_service.save_user_department(
         session, signal.analysis.organization_id, facility_type, request.name, request.phone, user_id
     )
-    return DepartmentUpdateOut(signal_id=signal.id, name=request.name, phone=request.phone)
+    return DepartmentUpdateOut.of(signal.id, request.name, request.phone)
 
 
 async def merge_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID, request: ClusterRequest) -> ClusterOut:
@@ -213,7 +170,7 @@ async def merge_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID, r
     await repository.move_cluster(session, signal.cluster_id, target.cluster_id)
     await repository.save_cluster_edit(session, signal.id, user_id, ClusterAction.MERGE)
     members = await repository.list_cluster_members(session, [target.cluster_id])
-    return ClusterOut(signal_id=signal.id, duplicates=[_duplicate_out(member) for member in members if member.id != signal.id])
+    return ClusterOut.of(signal.id, members)
 
 
 async def split_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID) -> ClusterOut:
@@ -225,7 +182,7 @@ async def split_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID) -
 
     signal.join_cluster(ids.new_id())
     await repository.save_cluster_edit(session, signal.id, user_id, ClusterAction.SPLIT)
-    return ClusterOut(signal_id=signal.id, duplicates=[])
+    return ClusterOut.of(signal.id, [])
 
 
 def _representative_key(owned_ids: set[UUID], pair: tuple[Signal, TierJudgment]) -> Any:
@@ -240,43 +197,9 @@ def _feed_sort_key(pair: tuple[Signal, TierJudgment]) -> Any:
     return utils.feed_sort_key(_open_date(pair[0]), pair[0].published_at, pair[0].id)
 
 
-def _duplicates_out(signal: Signal, members: list[Signal]) -> list[DuplicateOut]:
-    """같은 묶음의 다른 기사들"""
-    return [
-        _duplicate_out(member) for member in members if member.cluster_id == signal.cluster_id and member.id != signal.id
-    ]
-
-
-def _duplicate_out(signal: Signal) -> DuplicateOut:
-    """묶음에 든 기사 한 건의 요약"""
-    return DuplicateOut(
-        signal_id=signal.id, title=signal.title, publisher=signal.publisher, published_at=signal.published_at
-    )
-
-
 def _open_date(signal: Signal) -> date | None:
     """분석이 읽은 예상 개소일"""
     return signal.analysis.expected_open_date if signal.analysis else None
-
-
-def _days_until(open_date: date | None, today: date) -> int | None:
-    """오늘부터 예상 개소일까지 남은 날"""
-    return (open_date - today).days if open_date else None
-
-
-def _marks_out(mark: SignalMark | None) -> MarksOut:
-    """내 표시, 없으면 둘 다 꺼짐"""
-    return MarksOut(liked=mark.liked if mark else False, saved=mark.saved if mark else False)
-
-
-def _article_department_out(signal: Signal) -> ArticleDepartmentOut | None:
-    """기사 문장에서 읽은 담당 부서"""
-    analysis = signal.analysis
-
-    if analysis is None or not analysis.dept_name:
-        return None
-
-    return ArticleDepartmentOut(name=analysis.dept_name, evidence=analysis.dept_evidence)
 
 
 async def submit_signal(session: AsyncSession, user_id: UUID | None, request: SignalSubmitRequest) -> tuple[UUID, bool]:
@@ -346,12 +269,8 @@ async def get_analysis(session: AsyncSession, user_id: UUID, signal_id: UUID) ->
     """기사 넣기의 진행 상태, 끝났으면 카드 포함"""
     signal = await repository.get_signal(session, signal_id)
     status = AnalysisStatus.FAILED if _is_reanalyzable(signal) else signal.analysis_status
-    return AnalysisOut(
-        signal_id=signal.id,
-        status=status,
-        signal=await get_signal_detail(session, user_id, signal.id) if status == AnalysisStatus.DONE else None,
-        error=AnalysisErrorOut() if status == AnalysisStatus.FAILED else None,
-    )
+    detail = await get_signal_detail(session, user_id, signal.id) if status == AnalysisStatus.DONE else None
+    return AnalysisOut.of(signal.id, status, detail)
 
 
 async def read_submitted(session: AsyncSession, signal_id: UUID) -> tuple[str, str, str, date]:
@@ -384,13 +303,11 @@ async def accept_collected(session: AsyncSession, url: str) -> CollectedOut:
     accepted = await collect_article(session, url)
 
     if accepted is None:
-        return CollectedOut(signal_id=None)
+        return CollectedOut.skipped()
 
     signal_id, published_at_known = accepted
     title, body, _, published_at = await read_submitted(session, signal_id)
-    return CollectedOut(
-        signal_id=signal_id, title=title, body=body, published_at=published_at, published_at_known=published_at_known
-    )
+    return CollectedOut.of(signal_id, title, body, published_at, published_at_known)
 
 
 async def save_collected_analysis(session: AsyncSession, signal_id: UUID, request: CollectedAnalysisRequest) -> None:
