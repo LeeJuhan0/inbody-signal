@@ -74,26 +74,10 @@ def _match_all(
 
 async def list_procurements(session: AsyncSession, signal_ids: list[UUID]) -> ItemsData[ProcurementOut]:
     """조달 대조가 있는 기사의 대조 요약"""
-    return ItemsData(
-        items=[
-            ProcurementOut(
-                signal_id=procurement.signal_id,
-                status=procurement.status,
-                first_notice_date=procurement.first_notice_date,
-                notice_title=notice.title if notice else None,
-                notice_url=notice.notice_url if notice else None,
-                org_notice_count=procurement.org_notice_count,
-            )
-            for procurement, notice in await repository.list_procurements(session, signal_ids)
-        ]
-    )
+    rows = await repository.list_procurements(session, signal_ids)
+    return ItemsData.of([ProcurementOut.of(procurement, notice) for procurement, notice in rows])
 
 
 async def list_notices(session: AsyncSession, notice_nos: list[str]) -> ItemsData[NoticeOut]:
     """공고 번호로 찾은 공고의 이름과 주소"""
-    return ItemsData(
-        items=[
-            NoticeOut(notice_no=notice.bid_notice_no, title=notice.title, notice_url=notice.notice_url)
-            for notice in await repository.list_notices(session, notice_nos)
-        ]
-    )
+    return ItemsData.of([NoticeOut.of(notice) for notice in await repository.list_notices(session, notice_nos)])

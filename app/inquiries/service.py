@@ -19,4 +19,4 @@ async def create_inquiry(session: AsyncSession, user_id: UUID, request: InquiryR
         raise RateLimitedError()
 
     inquiry = await repository.save_inquiry(session, user_id, request.type, request.title, request.content)
-    return InquiryCreatedOut(inquiry_id=inquiry.id, created_at=inquiry.created_at)
+    return InquiryCreatedOut.of(inquiry)

@@ -93,15 +93,7 @@ async def get_me(session: AsyncSession, user_id: UUID) -> MeOut:
         raise UnauthorizedError()
 
     identities = await repository.list_identities(session, user.id)
-    return MeOut(
-        user_id=user.id,
-        name=user.name,
-        email=utils.first_email([identity.email for identity in identities]),
-        role=user.role,
-        employee_no=user.employee_no,
-        department=user.department,
-        identities=[IdentityOut(provider=identity.provider) for identity in identities],
-    )
+    return MeOut.of(user, identities)
 
 
 async def reset_password(session: AsyncSession, login_id: str, password: str) -> None:
@@ -131,7 +123,7 @@ async def _issue_tokens(session: AsyncSession, user_id: UUID, now: datetime) -> 
     )
     access_token = utils.issue_access_token(user_id, ids.new_id(), now, settings.jwt_private_key, settings.jwt_key_id)
     expires_in = int(utils.ACCESS_TOKEN_TTL.total_seconds())
-    return TokenOut(access_token=access_token, expires_in=expires_in), refresh_token, saved
+    return TokenOut.of(access_token, expires_in), refresh_token, saved
 
 
 async def create_account(session: AsyncSession, login_id: str, name: str, password: str, is_admin: bool) -> UUID:
@@ -154,8 +146,8 @@ async def create_account(session: AsyncSession, login_id: str, name: str, passwo
 
 async def signup(session: AsyncSession, request: SignupRequest) -> SignupOut:
     """화면에서 가입하는 일반 계정"""
-    user_id = await create_account(session, request.login_id.strip(), request.name.strip(), request.password, False)
-    return SignupOut(user_id=user_id)
+    user_id = await create_account(session, request.login_id, request.name, request.password, False)
+    return SignupOut.of(user_id)
 
 
 async def ensure_admin(session: AsyncSession, user_id: UUID) -> UUID:

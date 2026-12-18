@@ -8,7 +8,7 @@ from app.auth.models import User
 from app.cases import service as cases_service
 from app.core import clock
 from app.core.config import get_settings
-from app.core.schemas import ItemsData, ListData, PageOut, UserRefOut, total_pages
+from app.core.schemas import ItemsData, ListData, PageOut, UserRefOut
 from app.deals import repository, utils
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.exceptions import (
@@ -90,7 +90,7 @@ async def list_deals(
     return ListData(
         items=[_deal_out(deal, signal, analysis, owner_name, viewer) for deal, signal, analysis, owner_name in rows],
         page=PageOut(
-            page=page, size=size, total_items=total_items, total_pages=total_pages(total_items, size)
+            page=page, size=size, total_items=total_items
         ),
     )
 
@@ -125,7 +125,7 @@ async def get_profile(session: AsyncSession, user_id: UUID, page: int, size: int
             )
             for deal, signal, analysis, _ in rows
         ],
-        page=PageOut(page=page, size=size, total_items=total, total_pages=total_pages(total, size)),
+        page=PageOut(page=page, size=size, total_items=total),
     )
 
 

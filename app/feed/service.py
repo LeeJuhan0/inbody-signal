@@ -15,7 +15,7 @@ from app.clients import bedrock, naver
 from app.core import clock, ids
 from app.core.config import get_settings
 from app.core.exceptions import RateLimitedError
-from app.core.schemas import PageOut, total_pages
+from app.core.schemas import PageOut
 from app.organizations import utils as organizations_utils
 from app.organizations import service as organizations_service
 from app.feed import repository, utils
@@ -79,7 +79,7 @@ async def list_feed(session: AsyncSession, user_id: UUID, tier: Tier, facility_t
         counts=TierCountsOut(now=counts[Tier.NOW], watch=counts[Tier.WATCH], lowered=counts[Tier.LOWERED]),
         items=items,
         page=PageOut(
-            page=page, size=size, total_items=len(in_tab), total_pages=total_pages(len(in_tab), size)
+            page=page, size=size, total_items=len(in_tab)
         ),
     )
 
