@@ -8,13 +8,14 @@ from sqlalchemy.orm import joinedload
 from app.admin.models import DailySignalStat, DailyUserStat
 from app.auth.models import User
 from app.bids.models import SignalProcurement
+from app.cases.models import SignalEval, SimEval
 from app.deals.enums import DealStage
 from app.deals.models import Deal, DealResult, DealStageHistory
 from app.inquiries.enums import InquiryStatus
 from app.inquiries.models import Inquiry
 from app.signals.enums import AnalysisStatus
 from app.signals.enums import ClusterAction
-from app.signals.models import Signal, SignalAnalysis, SignalClusterEdit, SignalEval, SignalRestore, SimEval
+from app.signals.models import Signal, SignalAnalysis, SignalClusterEdit, SignalRestore
 
 type DealFact = tuple[Deal, str, Signal, SignalAnalysis | None, date | None, DealResult | None]
 
