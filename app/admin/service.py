@@ -11,7 +11,6 @@ from app.admin.models import DailySignalStat, DailyUserStat, EvalFact
 from app.admin.schemas import (
     InquiryDetailOut,
     InquiryListItemOut,
-    AssumptionsOut,
     ClusteringOut,
     IngestFailureOut,
     IngestOut,
@@ -21,21 +20,16 @@ from app.admin.schemas import (
     FacilityRevenueOut,
     ImpactOut,
     InquiryUpdateRequest,
-    LabelCountsOut,
     LeadTimeOut,
     MissedPreArticlesOut,
     MonthRevenueOut,
-    NegativeReasonCountsOut,
     OverviewOut,
-    OverviewTierCountsOut,
-    PeriodOut,
     ProcurementMatchOut,
     RatioOut,
     RepDealOut,
     RepDealsOut,
     RepRowOut,
     RepsOut,
-    ResultSummaryOut,
     RevenueOut,
     RuleErrorOut,
     RuleErrorsOut,
@@ -43,15 +37,13 @@ from app.admin.schemas import (
     ScreeningOut,
     SimilarityOut,
     SimilarityRunOut,
-    StageDatesOut,
     TopicLabelCountsOut,
 )
 from app.auth import repository as auth_repository
 from app.bids.enums import ProcurementStatus
-from app.cases.models import SignalEval
 from app.core import clock
 from app.core.config import get_settings
-from app.core.schemas import ListData, PageOut, UserRefOut
+from app.core.schemas import ListData
 from app.deals import repository as deals_repository
 from app.deals.enums import DealStage
 from app.deals.models import Deal
@@ -60,7 +52,7 @@ from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.models import Inquiry
 from app.feed import repository as feed_repository
 from app.feed import utils as feed_utils
-from app.feed.enums import ClusterAction, EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
+from app.feed.enums import EvalLabel, LabelSource, LoweredReason, Tier, TopicType
 from app.feed.models import Signal, TierFacts
 
 
@@ -70,22 +62,8 @@ async def list_inquiries(
     """문의함 한 페이지"""
     rows = await inquiries_repository.list_inquiries(session, inquiry_status, inquiry_type, (page - 1) * size, size)
     total_items = await inquiries_repository.count_inquiries(session, inquiry_status, inquiry_type)
-    return ListData(
-        items=[
-            InquiryListItemOut(
-                inquiry_id=inquiry.id,
-                type=inquiry.type,
-                title=inquiry.title,
-                author_name=author_name,
-                created_at=inquiry.created_at,
-                status=inquiry.status,
-                version=inquiry.version,
-            )
-            for inquiry, author_name in rows
-        ],
-        page=PageOut(
-            page=page, size=size, total_items=total_items
-        ),
+    return ListData.of(
+        [InquiryListItemOut.of(inquiry, author_name) for inquiry, author_name in rows], page, size, total_items
     )
 
 
@@ -116,19 +94,7 @@ async def _inquiry_out(session: AsyncSession, inquiry: Inquiry) -> InquiryDetail
     """문의와 문의자, 처리한 관리자 이름"""
     author = await auth_repository.get_user(session, inquiry.author_id)
     answerer = await auth_repository.get_user(session, inquiry.answered_by_id) if inquiry.answered_by_id else None
-    return InquiryDetailOut(
-        inquiry_id=inquiry.id,
-        type=inquiry.type,
-        title=inquiry.title,
-        content=inquiry.content,
-        author=UserRefOut(user_id=author.id, name=author.name),
-        created_at=inquiry.created_at,
-        status=inquiry.status,
-        admin_note=inquiry.admin_note,
-        answered_at=inquiry.answered_at,
-        answered_by=UserRefOut(user_id=answerer.id, name=answerer.name) if answerer else None,
-        version=inquiry.version,
-    )
+    return InquiryDetailOut.of(inquiry, author, answerer)
 
 
 _DEFAULT_PERIOD_DAYS = 90
@@ -209,18 +175,15 @@ def resolve_period(first_day: date | None, last_day: date | None) -> tuple[date,
 async def get_overview(session: AsyncSession, first_day: date | None, last_day: date | None) -> OverviewOut:
     """기간의 일별 통계를 더한 대시보드 머리 숫자"""
     first, last = resolve_period(first_day, last_day)
-    collected, now, watch, lowered = await repository.sum_signal_stats(session, first, last)
-    claimed, closed, won, amount = await repository.sum_user_stats(session, first, last)
-    return OverviewOut(
-        period=PeriodOut(from_=first, to=last),
-        stats_updated_at=await repository.get_stats_updated_at(session),
-        collected_count=collected,
-        tier_counts=OverviewTierCountsOut(now=now, watch=watch, lowered=lowered),
-        claimed_count=claimed,
-        closed_count=closed,
-        open_inquiry_count=await repository.count_open_inquiries(session),
-        won_count=won,
-        contract_amount_krw=amount,
+    signal_sums = await repository.sum_signal_stats(session, first, last)
+    user_sums = await repository.sum_user_stats(session, first, last)
+    return OverviewOut.of(
+        first,
+        last,
+        await repository.get_stats_updated_at(session),
+        signal_sums,
+        user_sums,
+        await repository.count_open_inquiries(session),
     )
 
 
@@ -236,39 +199,30 @@ async def list_reps(session: AsyncSession, first_day: date | None, last_day: dat
 
     rows = []
     for owner_id, facts in by_owner.items():
-        claimed, closed, won, amount = sums.get(owner_id, (0, 0, 0, 0))
         in_period = [fact for fact in facts if first <= clock.kst_date(fact[0].created_at) <= last]
         open_deals = [deal for deal, *_ in facts if deal.stage != DealStage.CLOSED]
         rows.append(
-            RepRowOut(
-                user_id=owner_id,
-                name=facts[0][1],
-                claimed_count=claimed,
-                open_count=len(open_deals),
-                closed_count=closed,
-                won_count=won,
-                median_days_to_claim=_median(
+            RepRowOut.of(
+                owner_id,
+                facts[0][1],
+                sums.get(owner_id, (0, 0, 0, 0)),
+                len(open_deals),
+                _median(
                     [(clock.kst_date(deal.created_at) - clock.kst_date(signal.created_at)).days for deal, _, signal, *_ in in_period]
                 ),
-                median_days_to_close=_median(
+                _median(
                     [
                         (clock.kst_date(result.created_at) - clock.kst_date(deal.created_at)).days
                         for deal, _, _, _, _, result in in_period
                         if result is not None
                     ]
                 ),
-                median_lead_days=_median(_lead_days(in_period)),
-                stale_count=sum(deal.stage_changed_at < stale_before for deal in open_deals),
-                contract_amount_krw=amount,
+                _median(_lead_days(in_period)),
+                sum(deal.stage_changed_at < stale_before for deal in open_deals),
             )
         )
     rows.sort(key=lambda row: (-row.claimed_count, row.user_id))
-    return RepsOut(
-        period=PeriodOut(from_=first, to=last),
-        stats_updated_at=await repository.get_stats_updated_at(session),
-        stale_days=stale_days,
-        rows=rows,
-    )
+    return RepsOut.of(first, last, await repository.get_stats_updated_at(session), stale_days, rows)
 
 
 def _median(values: list[int]) -> float | None:
@@ -293,33 +247,23 @@ async def list_rep_deals(session: AsyncSession, user_id: UUID, page: int, size: 
     stage_dates: dict[UUID, dict[str, date]] = defaultdict(dict)
     for deal_id, stage, entered_at in await repository.list_stage_entries(session, [fact[0].id for fact in facts]):
         stage_dates[deal_id].setdefault(stage.value, clock.kst_date(entered_at))
-    return RepDealsOut(
-        user=UserRefOut(user_id=user.id, name=user.name),
-        items=[
-            RepDealOut(
-                deal_id=deal.id,
-                signal_title=signal.title,
-                org_name=analysis.org_name if analysis else None,
-                published_at=signal.published_at,
-                claimed_at=deal.created_at,
-                stage_dates=StageDatesOut(**stage_dates[deal.id]),
-                closed_at=result.created_at if result else None,
-                notice_date=notice_date,
-                lead_days=(notice_date - clock.kst_date(deal.created_at)).days if notice_date else None,
-                result=ResultSummaryOut(
-                    inbody_won=result.inbody_won,
-                    org_purchased=result.org_purchased,
-                    purchase_route=result.purchase_route,
-                )
-                if result
-                else None,
-                contract_amount_krw=result.contract_amount_krw if result and result.inbody_won else None,
+    return RepDealsOut.of(
+        user,
+        [
+            RepDealOut.of(
+                deal,
+                signal,
+                analysis,
+                notice_date,
+                result,
+                stage_dates[deal.id],
+                (notice_date - clock.kst_date(deal.created_at)).days if notice_date else None,
             )
             for deal, _, signal, analysis, notice_date, result in facts
         ],
-        page=PageOut(
-            page=page, size=size, total_items=total_items
-        ),
+        page,
+        size,
+        total_items,
     )
 
 
@@ -340,34 +284,32 @@ async def get_impact(session: AsyncSession, first_day: date | None, last_day: da
             continue
         by_facility[analysis.facility_type if analysis else None].append(result.contract_amount_krw or 0)
         by_month[clock.kst_date(result.created_at).strftime("%Y-%m")].append(result.contract_amount_krw or 0)
-    return ImpactOut(
-        period=PeriodOut(from_=first, to=last),
-        stats_updated_at=await repository.get_stats_updated_at(session),
-        lead_time=LeadTimeOut(
-            median_lead_days=_median(lead_days),
-            deals_before_notice=RatioOut(
-                value=round(before_notice / len(lead_days), 3) if lead_days else None,
-                count=before_notice,
-                total=len(lead_days),
+    return ImpactOut.of(
+        first,
+        last,
+        await repository.get_stats_updated_at(session),
+        LeadTimeOut.of(
+            _median(lead_days),
+            RatioOut.of(
+                round(before_notice / len(lead_days), 3) if lead_days else None,
+                before_notice,
+                len(lead_days),
             ),
         ),
-        screening=ScreeningOut(
-            lowered_count=lowered_count,
-            estimated_minutes_saved=lowered_count * minutes_per_article,
-            formula="loweredCount × minutesPerArticle",
-            assumptions=AssumptionsOut(minutes_per_article=minutes_per_article),
+        ScreeningOut.of(
+            lowered_count,
+            lowered_count * minutes_per_article,
+            "loweredCount × minutesPerArticle",
+            minutes_per_article,
         ),
-        revenue=RevenueOut(
-            won_count=won_count,
-            contract_amount_krw=amount,
-            by_facility_type=[
-                FacilityRevenueOut(facility_type=facility_type, won_count=len(amounts), contract_amount_krw=sum(amounts))
+        RevenueOut.of(
+            won_count,
+            amount,
+            [
+                FacilityRevenueOut.of(facility_type, len(amounts), sum(amounts))
                 for facility_type, amounts in sorted(by_facility.items(), key=lambda item: item[0] or "")
             ],
-            by_month=[
-                MonthRevenueOut(month=month, won_count=len(amounts), contract_amount_krw=sum(amounts))
-                for month, amounts in sorted(by_month.items())
-            ],
+            [MonthRevenueOut.of(month, len(amounts), sum(amounts)) for month, amounts in sorted(by_month.items())],
         ),
     )
 
@@ -403,7 +345,7 @@ async def _eval_facts(session: AsyncSession, first: date, last: date) -> list[Ev
 
 def _ratio_out(count: int, total: int) -> RatioOut:
     """분자와 분모와 그 비율"""
-    return RatioOut(value=utils.ratio(count, total), count=count, total=total)
+    return RatioOut.of(utils.ratio(count, total), count, total)
 
 
 async def get_evaluation(session: AsyncSession, first_day: date | None, last_day: date | None) -> EvaluationOut:
@@ -424,76 +366,36 @@ async def get_evaluation(session: AsyncSession, first_day: date | None, last_day
     labels = Counter(row.label for row in rows)
     reasons = Counter(row.neg_reason for row in rows)
     topic_labels = Counter((row.topic_type, row.label) for row in rows)
-    return EvaluationOut(
-        period=PeriodOut(from_=first, to=last),
-        sample_size=len(facts),
-        low_sample=len(facts) < utils.LOW_SAMPLE_SIZE,
-        rule_filter=RuleFilterOut(
-            lowered_precision=_ratio_out(sum(fact.should_be_lowered for fact in lowered), len(lowered)),
-            missed_pre_articles=MissedPreArticlesOut(
-                count=sum(fact.is_lowered for fact in positives),
-                case_ids=[fact.case_id for fact in positives if fact.is_lowered],
+    return EvaluationOut.of(
+        first,
+        last,
+        len(facts),
+        len(facts) < utils.LOW_SAMPLE_SIZE,
+        RuleFilterOut.of(
+            _ratio_out(sum(fact.should_be_lowered for fact in lowered), len(lowered)),
+            MissedPreArticlesOut.of(
+                sum(fact.is_lowered for fact in positives),
+                [fact.case_id for fact in positives if fact.is_lowered],
             ),
-            procurement_match=ProcurementMatchOut(
-                positive_found=_ratio_out(sum(fact.procurement_status in found for fact in positives), len(positives)),
-                post_opening_already_ordered=_ratio_out(
+            ProcurementMatchOut.of(
+                _ratio_out(sum(fact.procurement_status in found for fact in positives), len(positives)),
+                _ratio_out(
                     sum(fact.procurement_status == ProcurementStatus.ALREADY_ORDERED for fact in post_openings),
                     len(post_openings),
                 ),
             ),
-            restore_count=len(restore_times),
-            topic_type_by_label=[
-                TopicLabelCountsOut(
-                    topic_type=topic_type,
-                    positive=topic_labels[topic_type, EvalLabel.POSITIVE],
-                    negative=topic_labels[topic_type, EvalLabel.NEGATIVE],
-                    irrelevant=topic_labels[topic_type, EvalLabel.IRRELEVANT],
-                )
-                for topic_type in TopicType
-            ],
+            len(restore_times),
+            [TopicLabelCountsOut.of(topic_type, topic_labels) for topic_type in TopicType],
         ),
-        similarity=SimilarityOut(
-            pre_article_auc=None,
-            runs=[
-                SimilarityRunOut(
-                    evaluated_at=clock.kst_date(run.evaluated_at),
-                    embedding_model=run.embedding_model,
-                    n_train=run.n_train,
-                    n_test=run.n_test,
-                    accuracy=run.accuracy,
-                    positive_precision=run.positive_precision,
-                    positive_recall=run.positive_recall,
-                    irrelevant_recall=run.irrelevant_recall,
-                )
+        SimilarityOut.of(
+            None,
+            [
+                SimilarityRunOut.of(run, clock.kst_date(run.evaluated_at))
                 for run in await repository.list_recent_sim_evals(session, _SIMILARITY_RUN_LIMIT)
             ],
         ),
-        clustering=ClusteringOut(
-            auto_count=cluster_edits.get(ClusterAction.AUTO, 0),
-            merge_count=cluster_edits.get(ClusterAction.MERGE, 0),
-            split_count=cluster_edits.get(ClusterAction.SPLIT, 0),
-        ),
-        dataset=_dataset_out(rows, labels, reasons),
-    )
-
-
-def _dataset_out(
-    rows: list[SignalEval], labels: Counter[EvalLabel], reasons: Counter[NegReason | None]
-) -> DatasetOut:
-    """평가 데이터의 라벨별, 사유별, 환류 건수"""
-    return DatasetOut(
-        total=len(rows),
-        by_label=LabelCountsOut(
-            positive=labels[EvalLabel.POSITIVE],
-            negative=labels[EvalLabel.NEGATIVE],
-            irrelevant=labels[EvalLabel.IRRELEVANT],
-        ),
-        negative_by_reason=NegativeReasonCountsOut(
-            post_opening=reasons[NegReason.POST_OPENING],
-            no_notice=reasons[NegReason.NO_NOTICE],
-            item_mismatch=reasons[NegReason.ITEM_MISMATCH],
-        ),
-        fed_back_rows=sum(row.label_source == LabelSource.DEAL_RESULT for row in rows),
+        ClusteringOut.of(cluster_edits),
+        DatasetOut.of(len(rows), labels, reasons, sum(row.label_source == LabelSource.DEAL_RESULT for row in rows)),
     )
 
 
@@ -504,49 +406,32 @@ async def list_rule_errors(
     first, last = _resolve_year_period(first_day, last_day)
     facts = await _eval_facts(session, first, last)
     errors = utils.find_rule_errors(facts)
-    return RuleErrorsOut(
-        period=PeriodOut(from_=first, to=last),
-        sample_size=len(facts),
-        low_sample=len(facts) < utils.LOW_SAMPLE_SIZE,
-        items=[
-            RuleErrorOut(
-                error_type=error.error_type,
-                case_id=error.fact.case_id,
-                title=error.fact.title,
-                label=error.fact.label,
-                expected=error.expected,
-                actual=error.actual,
-                reason=error.reason,
-            )
-            for error in errors[(page - 1) * size : page * size]
-        ],
-        page=PageOut(
-            page=page, size=size, total_items=len(errors)
-        ),
+    return RuleErrorsOut.of(
+        first,
+        last,
+        len(facts),
+        len(facts) < utils.LOW_SAMPLE_SIZE,
+        [RuleErrorOut.of(error) for error in errors[(page - 1) * size : page * size]],
+        page,
+        size,
+        len(errors),
     )
 
 
 async def get_ingest(session: AsyncSession) -> IngestOut:
     """실패 기사와 최근 적재량, 걸린 시간"""
     count, average = await repository.get_ingest_stats(session, clock.now_utc() - timedelta(hours=_INGEST_WINDOW_HOURS))
-    return IngestOut(
-        window_hours=_INGEST_WINDOW_HOURS,
-        succeeded_count=count,
-        per_half_hour=round(count / (_INGEST_WINDOW_HOURS * 2), 2),
-        avg_latency_ms=round(average) if average is not None else None,
-        failures=[
-            IngestFailureOut(
-                signal_id=signal.id,
-                title=signal.title,
-                article_url=signal.article_url,
-                reason=ingest.error_reason if ingest else None,
-                attempt_count=ingest.attempt_count if ingest else 0,
-                failed_at=ingest.finished_at if ingest else signal.updated_at,
-            )
+    return IngestOut.of(
+        _INGEST_WINDOW_HOURS,
+        count,
+        round(count / (_INGEST_WINDOW_HOURS * 2), 2),
+        round(average) if average is not None else None,
+        [
+            IngestFailureOut.of(signal, ingest)
             for signal, ingest in await repository.list_failed_ingests(session, _INGEST_FAILURE_LIMIT)
         ],
-        recent=[
-            IngestRecentOut(signal_id=signal.id, title=signal.title, latency_ms=ingest.latency_ms, finished_at=ingest.finished_at)
+        [
+            IngestRecentOut.of(signal, ingest)
             for signal, ingest in await repository.list_recent_ingests(session, _INGEST_RECENT_LIMIT)
         ],
     )

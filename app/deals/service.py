@@ -4,27 +4,22 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import repository as auth_repository
-from app.auth.models import User
 from app.cases import service as cases_service
 from app.core import clock
 from app.core.config import get_settings
-from app.core.schemas import ItemsData, ListData, PageOut, UserRefOut
+from app.core.schemas import ItemsData, ListData
 from app.deals import repository, utils
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.exceptions import (
     BidNoticeNoRequiredError,
     SignalAlreadyClaimedError,
 )
-from app.deals.models import Deal, DealResult
+from app.deals.models import Deal
 from app.deals.schemas import (
     SignalOwnerOut,
     ClaimOut,
-    ContactOut,
     DealOut,
-    DealResultOut,
-    DealSignalOut,
     DealUpdateRequest,
-    MeetingOut,
     ProfileData,
     ProfileDealOut,
     ProfileStatsOut,
@@ -33,7 +28,6 @@ from app.deals.schemas import (
 )
 from app.feed import repository as feed_repository
 from app.feed.enums import EvalLabel
-from app.feed.models import Signal, SignalAnalysis
 
 
 async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> ClaimOut:
@@ -51,26 +45,14 @@ async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) ->
     before = signal.judge_tier(today, get_settings().now_window_months, facts)
     deal = await repository.save_deal(session, signal.id, owner.id, clock.now_utc(), before.tier, before.lowered_reason)
     judgment = signal.judge_tier(today, get_settings().now_window_months, replace(facts, owner_name=owner.name))
-    return ClaimOut(
-        deal_id=deal.id,
-        signal_id=signal.id,
-        owner=UserRefOut(user_id=owner.id, name=owner.name),
-        stage=deal.stage,
-        tier=judgment.tier,
-        tier_reason=judgment.reason,
-    )
+    return ClaimOut.of(deal, signal, owner, judgment.tier, judgment.reason)
 
 
 async def list_signal_owners(session: AsyncSession, signal_ids: list[UUID]) -> ItemsData[SignalOwnerOut]:
     """담당자가 있는 기사의 담당자"""
     deals = await repository.list_deals_of_signals(session, signal_ids)
     names = await auth_repository.list_user_names(session, [deal.owner_id for deal in deals])
-    return ItemsData(
-        items=[
-            SignalOwnerOut(signal_id=deal.signal_id, owner=UserRefOut(user_id=deal.owner_id, name=names[deal.owner_id]))
-            for deal in deals
-        ]
-    )
+    return ItemsData.of([SignalOwnerOut.of(deal, names[deal.owner_id]) for deal in deals])
 
 
 async def list_deals(
@@ -87,19 +69,19 @@ async def list_deals(
     owner_id = viewer.id if only_mine else None
     rows = await repository.list_deals(session, owner_id, stage, is_closed, (page - 1) * size, size)
     total_items = await repository.count_deals(session, owner_id, stage, is_closed)
-    return ListData(
-        items=[_deal_out(deal, signal, analysis, owner_name, viewer) for deal, signal, analysis, owner_name in rows],
-        page=PageOut(
-            page=page, size=size, total_items=total_items
-        ),
-    )
+    items = [
+        DealOut.of(deal, signal, analysis, owner_name, utils.can_see_private(viewer.id, viewer.role, deal.owner_id))
+        for deal, signal, analysis, owner_name in rows
+    ]
+    return ListData.of(items, page, size, total_items)
 
 
 async def get_deal(session: AsyncSession, user_id: UUID, deal_id: UUID) -> DealOut:
     """영업 건 한 건"""
     viewer = await auth_repository.get_user(session, user_id)
     deal, signal, analysis, owner_name = await repository.get_deal_row(session, deal_id)
-    return _deal_out(deal, signal, analysis, owner_name, viewer)
+    is_private_visible = utils.can_see_private(viewer.id, viewer.role, deal.owner_id)
+    return DealOut.of(deal, signal, analysis, owner_name, is_private_visible)
 
 
 async def get_profile(session: AsyncSession, user_id: UUID, page: int, size: int) -> ProfileData:
@@ -107,26 +89,13 @@ async def get_profile(session: AsyncSession, user_id: UUID, page: int, size: int
     user = await auth_repository.get_user(session, user_id)
     total = await repository.count_deals(session, user.id, None, None)
     rows = await repository.list_deals(session, user.id, None, None, (page - 1) * size, size)
-    return ProfileData(
-        user=UserRefOut(user_id=user.id, name=user.name),
-        stats=ProfileStatsOut(
-            total=total,
-            in_progress=await repository.count_deals(session, user.id, None, False),
-            won=await repository.count_won_deals(session, user.id),
-        ),
-        items=[
-            ProfileDealOut(
-                signal_id=signal.id,
-                deal_id=deal.id,
-                title=signal.title,
-                org_name=analysis.org_name if analysis else None,
-                facility_type=analysis.facility_type if analysis else None,
-                stage=deal.stage,
-            )
-            for deal, signal, analysis, _ in rows
-        ],
-        page=PageOut(page=page, size=size, total_items=total),
+    stats = ProfileStatsOut.of(
+        total,
+        await repository.count_deals(session, user.id, None, False),
+        await repository.count_won_deals(session, user.id),
     )
+    items = [ProfileDealOut.of(deal, signal, analysis) for deal, signal, analysis, _ in rows]
+    return ProfileData.of(user, stats, items, page, size)
 
 
 async def update_deal(session: AsyncSession, user_id: UUID, deal_id: UUID, request: DealUpdateRequest) -> DealOut:
@@ -178,14 +147,7 @@ async def record_result(session: AsyncSession, user_id: UUID, deal_id: UUID, req
         now,
     )
     is_created, label = await _sync_signal_eval(session, deal, request)
-    return ResultRecordedOut(
-        deal_id=deal.id,
-        stage=deal.stage,
-        result=_result_out(result, True),
-        eval_row_created=is_created,
-        label=label,
-        version=deal.version,
-    )
+    return ResultRecordedOut.of(deal, result, True, is_created, label)
 
 
 async def _sync_signal_eval(session: AsyncSession, deal: Deal, request: ResultRequest) -> tuple[bool, EvalLabel | None]:
@@ -210,46 +172,4 @@ async def _sync_signal_eval(session: AsyncSession, deal: Deal, request: ResultRe
             "predicted_lowered_reason": deal.claimed_lowered_reason,
             "procurement_status": facts.procurement_status,
         },
-    )
-
-
-def _deal_out(deal: Deal, signal: Signal, analysis: SignalAnalysis | None, owner_name: str, viewer: User) -> DealOut:
-    """보는 사람의 권한에 맞춘 영업 건 응답"""
-    is_private_visible = utils.can_see_private(viewer.id, viewer.role, deal.owner_id)
-    has_contact = bool(deal.contact_name or deal.contact_email or deal.contact_phone)
-    contact = ContactOut(name=deal.contact_name, email=deal.contact_email, phone=deal.contact_phone)
-    return DealOut(
-        deal_id=deal.id,
-        signal=DealSignalOut(
-            signal_id=signal.id,
-            title=signal.title,
-            org_name=analysis.org_name if analysis else None,
-            article_url=signal.article_url,
-        ),
-        owner=UserRefOut(user_id=deal.owner_id, name=owner_name),
-        target_product=deal.target_product,
-        stage=deal.stage,
-        meeting=MeetingOut(scheduled=deal.meeting_at is not None, at=deal.meeting_at),
-        contact=contact if is_private_visible and has_contact else None,
-        contact_visible=is_private_visible,
-        result=_result_out(deal.result, is_private_visible),
-        version=deal.version,
-        created_at=deal.created_at,
-        updated_at=deal.updated_at,
-    )
-
-
-def _result_out(result: DealResult | None, is_private_visible: bool) -> DealResultOut | None:
-    """종결 결과, 계약 금액은 권한 있는 사람만"""
-    if result is None:
-        return None
-
-    return DealResultOut(
-        inbody_won=result.inbody_won,
-        org_purchased=result.org_purchased,
-        purchase_route=result.purchase_route,
-        bid_notice_no=result.bid_notice_no,
-        contract_amount_krw=result.contract_amount_krw if is_private_visible else None,
-        note=result.note,
-        recorded_at=result.updated_at,
     )

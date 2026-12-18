@@ -10,7 +10,6 @@ from app.cases.models import SignalEval
 from app.cases.schemas import (
     CaseOut,
     CaseResultOut,
-    ChunksOut,
     HighlightOut,
     PriceRangeOut,
     SignalChunksOut,
@@ -34,55 +33,35 @@ async def get_case(session: AsyncSession, case_id: UUID) -> CaseOut:
     result = None
 
     if signal_eval.bid_notice_no is not None:
-        result = CaseResultOut(
-            notice_no=signal_eval.bid_notice_no,
-            notice_title=notice.title if notice else None,
-            notice_date=signal_eval.notice_date,
-            budget_krw=notice.budget_krw if notice else None,
-            winner_type=utils.winner_type(signal_eval.win_result),
-        )
-    return CaseOut(
-        case_id=signal_eval.id,
-        title=signal_eval.article_title,
-        publisher=signal_eval.publisher or signal_publisher,
-        published_at=signal_eval.published_at,
-        org_name=signal_eval.org_name,
-        facility_type=signal_eval.facility_type,
-        outcome=utils.case_outcome(signal_eval.label, signal_eval.neg_reason),
-        article_url=signal_eval.article_url,
-        body=body,
-        highlights=[
-            HighlightOut(slot=utils.EMPTY_CHUNK_NAMES[slot][0], start=start, end=end)
+        result = CaseResultOut.of(signal_eval, notice, utils.winner_type(signal_eval.win_result))
+    return CaseOut.of(
+        signal_eval,
+        signal_eval.publisher or signal_publisher,
+        utils.case_outcome(signal_eval.label, signal_eval.neg_reason),
+        body,
+        [
+            HighlightOut.of(utils.EMPTY_CHUNK_NAMES[slot][0], start, end)
             for slot, start, end in utils.find_highlights(body, slot_texts)
             if slot in utils.EMPTY_CHUNK_NAMES
         ],
-        result=result,
-        notes=[f"기사에서 공고까지 {days}일 걸렸다."] if days is not None else [],
+        result,
+        [f"기사에서 공고까지 {days}일 걸렸다."] if days is not None else [],
     )
 
 
 async def list_signal_chunks(session: AsyncSession, signal_ids: list[UUID]) -> ItemsData[SignalChunksOut]:
     """기사별 칸별 청크 문장"""
-    texts = {(chunk.signal_id, chunk.slot): chunk.text for chunk in await repository.list_chunks(session, signal_ids)}
-    return ItemsData(
-        items=[
-            SignalChunksOut(
-                signal_id=signal_id,
-                chunks=ChunksOut(**{slot: texts.get((signal_id, slot)) for slot in ChunksOut.model_fields}),
-            )
-            for signal_id in signal_ids
-        ]
-    )
+    texts: dict[UUID, dict[str, str]] = {}
+    for chunk in await repository.list_chunks(session, signal_ids):
+        texts.setdefault(chunk.signal_id, {})[chunk.slot] = chunk.text
+    return ItemsData.of([SignalChunksOut.of(signal_id, texts.get(signal_id, {})) for signal_id in signal_ids])
 
 
 async def list_price_ranges(session: AsyncSession, facility_types: list[str]) -> ItemsData[PriceRangeOut]:
     """과거 공고 예산이 있는 시설 유형의 금액 범위"""
     ranges = await repository.list_price_ranges(session, facility_types)
-    return ItemsData(
-        items=[
-            PriceRangeOut(facility_type=facility_type, min_krw=low, max_krw=high, case_count=count)
-            for facility_type, (low, high, count) in ranges.items()
-        ]
+    return ItemsData.of(
+        [PriceRangeOut.of(facility_type, low, high, count) for facility_type, (low, high, count) in ranges.items()]
     )
 
 
@@ -90,28 +69,24 @@ async def get_similar(session: AsyncSession, signal_id: UUID) -> SimilarOut:
     """기사의 참고 사례와 유심히 볼 부분"""
     cases = await repository.list_similar_cases(session, signal_id)
     filled_slots = {chunk.slot for chunk in await repository.list_chunks(session, [signal_id])}
-    return SimilarOut(
-        similar_cases=[
-            SimilarCaseOut(
-                case_id=signal_eval.id,
-                title=signal_eval.article_title,
-                org_name=signal_eval.org_name,
-                published_at=signal_eval.published_at,
-                outcome=utils.case_outcome(signal_eval.label, signal_eval.neg_reason),
-                notice_date=signal_eval.notice_date,
-                lead_days=utils.lead_days(signal_eval.published_at, signal_eval.notice_date),
-                budget_krw=notice.budget_krw if notice else None,
+    return SimilarOut.of(
+        [
+            SimilarCaseOut.of(
+                signal_eval,
+                notice,
+                utils.case_outcome(signal_eval.label, signal_eval.neg_reason),
+                utils.lead_days(signal_eval.published_at, signal_eval.notice_date),
             )
             for signal_eval, notice in cases
         ],
-        watch_points=_watch_points(filled_slots, [signal_eval for signal_eval, _ in cases]),
+        _watch_points(filled_slots, [signal_eval for signal_eval, _ in cases]),
     )
 
 
 def _watch_points(filled_slots: set[str], cases: list[SignalEval]) -> list[WatchPointOut]:
     """빈 칸, 음성 이웃 순 알릴 점"""
     points = [
-        WatchPointOut(type=WatchPointType.EMPTY_CHUNK, slot=slot, message=f"{subject} 기사에 없습니다. 기관에 확인하세요.")
+        WatchPointOut.of(WatchPointType.EMPTY_CHUNK, slot, f"{subject} 기사에 없습니다. 기관에 확인하세요.")
         for field, (slot, subject) in utils.EMPTY_CHUNK_NAMES.items()
         if field not in filled_slots
     ]
@@ -119,7 +94,7 @@ def _watch_points(filled_slots: set[str], cases: list[SignalEval]) -> list[Watch
 
     if nearest_outcome in (CaseOutcome.POST_OPENING, CaseOutcome.NO_NOTICE, CaseOutcome.ITEM_MISMATCH):
         message = f"가장 비슷한 사례 \"{cases[0].article_title}\"의 결과는 {utils.OUTCOME_LABELS[nearest_outcome]}입니다."
-        points.append(WatchPointOut(type=WatchPointType.NEGATIVE_NEIGHBOR, slot=None, message=message))
+        points.append(WatchPointOut.of(WatchPointType.NEGATIVE_NEIGHBOR, None, message))
     return points
 
 
