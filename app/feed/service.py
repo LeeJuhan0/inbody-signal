@@ -217,13 +217,13 @@ async def submit_signal(session: AsyncSession, user_id: UUID | None, request: Si
         raise RateLimitedError()
 
     if known is None:
-        signal_id = await repository.insert_signal(session, values | {"article_url": request.url, "submitted_by_id": user_id})
+        created = await repository.insert_signal(session, values | {"article_url": request.url, "submitted_by_id": user_id})
 
-        if signal_id is None:
+        if created is None:
             signal = await repository.get_signal_by_url(session, request.url)
             raise SignalDuplicateError(signal.id) if signal else ArticleFetchFailedError()
 
-        return signal_id, published_at is not None
+        return created.id, published_at is not None
 
     signal = await repository.lock_signal(session, known.id)
 
@@ -248,12 +248,15 @@ async def list_match_inputs(
     session: AsyncSession, signal_id: UUID | None = None
 ) -> list[tuple[UUID, str | None, str | None, str, date]]:
     """조달 대조에 넘길 기사 한 건이나 전체의 대조 값"""
-    return await repository.list_match_inputs(session, signal_id)
+    return [
+        (signal.id, signal.analysis.org_name, signal.analysis.facility_type, signal.title, signal.published_at)
+        for signal in await repository.list_signals_with_analysis(session, signal_id)
+    ]
 
 
 async def list_new_urls(session: AsyncSession, urls: list[str]) -> list[str]:
     """아직 저장하지 않은 기사 주소만"""
-    known = await repository.list_known_urls(session, urls)
+    known = {signal.article_url for signal in await repository.list_signals_by_urls(session, urls)}
     return [url for url in urls if url not in known]
 
 
@@ -349,14 +352,19 @@ async def save_analysis(
     rows = [(slot, chunk, vector) for (slot, chunk), vector in zip(chunks.items(), vectors, strict=True)]
     await repository.save_analysis(session, signal_id, values | {"organization_id": organization_id})
     await cases_service.replace_signal_chunks(session, signal_id, rows)
-    candidates = await cases_repository.list_eval_embeddings(session, signal.article_url)
+    eval_ids = {signal_eval.signal_id: signal_eval.id for signal_eval in await cases_repository.list_evals(session)}
+    candidates: dict[UUID, list[list[float]]] = {}
+    for chunk in await cases_repository.list_embedded_eval_chunks(session, signal.article_url):
+        candidates.setdefault(chunk.signal_eval_id or eval_ids[chunk.signal_id], []).append(list(chunk.embedding))
     query = dict(zip(chunks, vectors, strict=True))
     case_ids = await asyncio.to_thread(utils.rank_similar_cases, query, candidates, _SIMILAR_CASE_COUNT)
     await cases_service.replace_similar_cases(session, signal_id, case_ids)
     window = timedelta(days=utils.DUPLICATE_WINDOW_DAYS)
-    nearby = await repository.list_duplicate_candidates(
+    nearby: dict[UUID, list[list[float]]] = {}
+    for chunk in await repository.list_duplicate_candidates(
         session, signal_id, signal.published_at - window, signal.published_at + window
-    )
+    ):
+        nearby.setdefault(chunk.signal_id, []).append(list(chunk.embedding))
     duplicate_id = await asyncio.to_thread(utils.nearest_duplicate, vectors, nearby)
 
     if duplicate_id is not None:

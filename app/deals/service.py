@@ -28,6 +28,7 @@ from app.deals.schemas import (
 )
 from app.feed import repository as feed_repository
 from app.feed.enums import EvalLabel
+from app.feed.models import Signal
 
 
 async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> ClaimOut:
@@ -51,8 +52,20 @@ async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) ->
 async def list_signal_owners(session: AsyncSession, signal_ids: list[UUID]) -> ItemsData[SignalOwnerOut]:
     """담당자가 있는 기사의 담당자"""
     deals = await repository.list_deals_of_signals(session, signal_ids)
-    names = await auth_repository.list_user_names(session, [deal.owner_id for deal in deals])
+    names = await _owner_names(session, deals)
     return ItemsData.of([SignalOwnerOut.of(deal, names[deal.owner_id]) for deal in deals])
+
+
+async def _owner_names(session: AsyncSession, deals: list[Deal]) -> dict[UUID, str]:
+    """영업 건들의 담당자 이름을 id 로 찾기"""
+    owners = await auth_repository.list_users(session, [deal.owner_id for deal in deals])
+    return {owner.id: owner.name for owner in owners}
+
+
+async def _signals(session: AsyncSession, deals: list[Deal]) -> dict[UUID, Signal]:
+    """영업 건들의 원 기사를 id 로 찾기"""
+    signals = await feed_repository.list_signals(session, [deal.signal_id for deal in deals])
+    return {signal.id: signal for signal in signals}
 
 
 async def list_deals(
@@ -67,11 +80,18 @@ async def list_deals(
     """팀 전체 또는 내 영업 건 한 페이지"""
     viewer = await auth_repository.get_user(session, user_id)
     owner_id = viewer.id if only_mine else None
-    rows = await repository.list_deals(session, owner_id, stage, is_closed, (page - 1) * size, size)
+    deals = await repository.list_deals(session, owner_id, stage, is_closed, (page - 1) * size, size)
     total_items = await repository.count_deals(session, owner_id, stage, is_closed)
+    signals, names = await _signals(session, deals), await _owner_names(session, deals)
     items = [
-        DealOut.of(deal, signal, analysis, owner_name, utils.can_see_private(viewer.id, viewer.role, deal.owner_id))
-        for deal, signal, analysis, owner_name in rows
+        DealOut.of(
+            deal,
+            signals[deal.signal_id],
+            signals[deal.signal_id].analysis,
+            names[deal.owner_id],
+            utils.can_see_private(viewer.id, viewer.role, deal.owner_id),
+        )
+        for deal in deals
     ]
     return ListData.of(items, page, size, total_items)
 
@@ -79,22 +99,25 @@ async def list_deals(
 async def get_deal(session: AsyncSession, user_id: UUID, deal_id: UUID) -> DealOut:
     """영업 건 한 건"""
     viewer = await auth_repository.get_user(session, user_id)
-    deal, signal, analysis, owner_name = await repository.get_deal_row(session, deal_id)
+    deal = await repository.get_deal(session, deal_id)
+    signal = (await _signals(session, [deal]))[deal.signal_id]
+    owner_name = (await _owner_names(session, [deal]))[deal.owner_id]
     is_private_visible = utils.can_see_private(viewer.id, viewer.role, deal.owner_id)
-    return DealOut.of(deal, signal, analysis, owner_name, is_private_visible)
+    return DealOut.of(deal, signal, signal.analysis, owner_name, is_private_visible)
 
 
 async def get_profile(session: AsyncSession, user_id: UUID, page: int, size: int) -> ProfileData:
     """담당자의 건수 요약과 담당 기사 한 페이지"""
     user = await auth_repository.get_user(session, user_id)
     total = await repository.count_deals(session, user.id, None, None)
-    rows = await repository.list_deals(session, user.id, None, None, (page - 1) * size, size)
+    deals = await repository.list_deals(session, user.id, None, None, (page - 1) * size, size)
+    signals = await _signals(session, deals)
     stats = ProfileStatsOut.of(
         total,
         await repository.count_deals(session, user.id, None, False),
         await repository.count_won_deals(session, user.id),
     )
-    items = [ProfileDealOut.of(deal, signal, analysis) for deal, signal, analysis, _ in rows]
+    items = [ProfileDealOut.of(deal, signals[deal.signal_id], signals[deal.signal_id].analysis) for deal in deals]
     return ProfileData.of(user, stats, items, page, size)
 
 
