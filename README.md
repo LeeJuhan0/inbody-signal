@@ -60,7 +60,7 @@ npm run build    # 타입 검사 후 dist/ 에 빌드
 | `AWS_PROFILE` | 로컬에서 쓸 AWS 프로필 이름. 비우면 기본 자격 증명(서버의 역할)을 쓴다 |
 | `BEDROCK_CLAUDE_MODEL` | 추출 모델 id. 기본 `global.anthropic.claude-sonnet-4-6` |
 | `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`, `JWT_KEY_ID` | Access 토큰 서명용 RSA 키 쌍(PEM)과 키 식별자. 테스트는 실행할 때마다 새로 만든다 |
-| `DOCS_ENABLED` | `true` 면 스웨거(`/docs`, `/redoc`, `/openapi.json`)를 연다. 기본은 꺼짐. 운영에서는 넣지 않는다 |
+| `DOCS_ENABLED` | `true` 면 스웨거(`/docs`, `/openapi.json`)를 연다. 기본은 꺼짐. 운영에서는 넣지 않는다 |
 | `ALLOWED_ORIGINS` | 쿠키를 쓰는 API(재발급, 로그아웃)를 부를 수 있는 화면 주소. 쉼표로 구분 |
 | `TEST_DATABASE_URL` | 테스트용 데이터베이스 주소. 없으면 로컬 기본값을 쓴다 |
 | `DATA_GO_KR_KEY` | 공공데이터포털 인증키(Decoding). 입찰공고 수집(`scripts/collect_bids.py`)이 쓴다 |

@@ -1,7 +1,10 @@
 import re
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from fastapi import FastAPI, Request, Response
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse
 
 from app.admin import router as admin_router
 from app.auth import router as auth_router
@@ -9,6 +12,7 @@ from app.cases import router as cases_router
 from app.comments import router as comments_router
 from app.core import handlers, ids
 from app.core.config import get_settings
+from app.core.exceptions import NotFoundError
 from app.core.schemas import CamelModel
 from app.deals import router as deals_router
 from app.inquiries import router as inquiries_router
@@ -36,13 +40,7 @@ def _trace_id_of(request: Request) -> str:
 
 def create_app() -> FastAPI:
     """앱 조립 미들웨어 예외 핸들러"""
-    is_docs_enabled = get_settings().docs_enabled
-    app = FastAPI(
-        title="InBody Signal",
-        docs_url="/docs" if is_docs_enabled else None,
-        redoc_url="/redoc" if is_docs_enabled else None,
-        openapi_url="/openapi.json" if is_docs_enabled else None,
-    )
+    app = FastAPI(title="InBody Signal", docs_url=None, redoc_url=None, openapi_url=None)
     handlers.register(app)
     app.include_router(auth_router.router)
     app.include_router(signals_router.router)
@@ -64,6 +62,22 @@ def create_app() -> FastAPI:
     def _health() -> HealthOut:
         """프로세스 생존 확인 저장소 미포함"""
         return HealthOut(status="ok")
+
+    @app.get("/openapi.json", include_in_schema=False)
+    def _openapi() -> dict[str, Any]:
+        """설정으로 켠 곳에서만 여는 API 명세"""
+        if not get_settings().docs_enabled:
+            raise NotFoundError()
+
+        return app.openapi()
+
+    @app.get("/docs", include_in_schema=False)
+    def _docs() -> HTMLResponse:
+        """설정으로 켠 곳에서만 여는 스웨거 화면"""
+        if not get_settings().docs_enabled:
+            raise NotFoundError()
+
+        return get_swagger_ui_html(openapi_url="/openapi.json", title="InBody Signal")
 
     return app
 

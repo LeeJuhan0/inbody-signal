@@ -82,11 +82,14 @@ def test_없는_경로는_같은_실패_형식의_404로_응답한다():
 
 
 def test_스웨거는_설정으로_켜지_않으면_열리지_않는다(monkeypatch: pytest.MonkeyPatch):
-    closed = TestClient(create_app())
+    client = TestClient(create_app())
+    monkeypatch.setenv("DOCS_ENABLED", "false")
+    get_settings.cache_clear()
+    closed = [client.get(path).status_code for path in ("/docs", "/redoc", "/openapi.json")]
     monkeypatch.setenv("DOCS_ENABLED", "true")
     get_settings.cache_clear()
-    opened = TestClient(create_app())
+    opened = [client.get(path).status_code for path in ("/docs", "/openapi.json")]
     get_settings.cache_clear()
 
-    assert [closed.get(path).status_code for path in ("/docs", "/redoc", "/openapi.json")] == [404, 404, 404]
-    assert [opened.get(path).status_code for path in ("/docs", "/openapi.json")] == [200, 200]
+    assert closed == [404, 404, 404]
+    assert opened == [200, 200]
