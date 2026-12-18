@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from app.auth.models import User
-from app.deals.exceptions import DealNotFoundError
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
+from app.deals.exceptions import DealNotFoundError
 from app.deals.models import Deal, DealResult, DealStageHistory
 from app.signals.enums import LoweredReason, Tier
 from app.signals.models import Signal, SignalAnalysis
@@ -17,7 +17,7 @@ type DealRow = tuple[Deal, Signal, SignalAnalysis | None]
 
 async def save_deal(
     session: AsyncSession,
-    signal_id: UUID,
+    signal: Signal,
     owner: User,
     claimed_at: datetime,
     claimed_tier: Tier,
@@ -25,7 +25,7 @@ async def save_deal(
 ) -> Deal:
     """첫 단계의 영업 건과 단계 진입 기록 저장"""
     deal = Deal(
-        signal_id=signal_id,
+        signal=signal,
         owner=owner,
         stage=DealStage.ASSIGNED,
         stage_changed_at=claimed_at,

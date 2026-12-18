@@ -9,7 +9,18 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
-_DOMAINS = {"auth", "signals", "bids", "organizations", "deals", "inquiries", "admin"}
+_DOMAINS = {"auth", "cases", "comments", "signals", "bids", "organizations", "deals", "inquiries", "admin"}
+_DOMAIN_LEVELS = {
+    "auth": 0,
+    "organizations": 0,
+    "comments": 1,
+    "inquiries": 1,
+    "bids": 1,
+    "cases": 2,
+    "signals": 3,
+    "deals": 4,
+    "admin": 5,
+}
 _LAYERS = {"router", "schemas", "service", "repository", "utils", "enums", "models", "exceptions"}
 _FORBIDDEN_LAYERS = {
     "router": {"repository", "models"},
@@ -127,6 +138,24 @@ def _layer_direction(module: _Module) -> list[str]:
             found.append(f"{module.name}:{node.lineno} {module.layer} 가 clients 를 가져옴")
         if module.layer and package in _DOMAINS and layers & _FORBIDDEN_LAYERS[module.layer]:
             found.append(f"{module.name}:{node.lineno} {module.layer} 가 {sorted(layers)} 를 가져옴")
+    return found
+
+
+def _domain_direction(module: _Module) -> list[str]:
+    """도메인은 자기보다 아래 단계의 도메인만 가져온다, enums 는 예외"""
+    if module.package not in _DOMAIN_LEVELS:
+        return []
+
+    found = []
+    for target, _, node in _imported(module):
+        parts = target.split(".")
+        package = parts[1] if parts[0] == "app" and len(parts) > 1 else ""
+
+        if package not in _DOMAIN_LEVELS or package == module.package or "enums" in parts[2:3]:
+            continue
+
+        if _DOMAIN_LEVELS[package] >= _DOMAIN_LEVELS[module.package]:
+            found.append(f"{module.name}:{node.lineno} {module.package} 는 {package} 를 가져올 수 없다")
     return found
 
 
@@ -293,6 +322,7 @@ def _state_changes(module: _Module) -> list[str]:
 
 _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _layer_direction,
+    _domain_direction,
     _import_style,
     _third_party,
     _forbidden_calls,
@@ -312,6 +342,10 @@ _BAD_SAMPLES = [
     (_layer_direction, "scripts/collect_bids.py", "from app.clients import g2b\n"),
     (_layer_direction, "app/signals/service.py", "from app.clients import postgres\n"),
     (_layer_direction, "app/signals/enums.py", "from app.signals import models\n"),
+    (_domain_direction, "app/signals/models.py", "from app.deals.models import Deal\n"),
+    (_domain_direction, "app/bids/service.py", "from app.signals import repository as signals_repository\n"),
+    (_domain_direction, "app/comments/service.py", "from app.signals import repository as signals_repository\n"),
+    (_domain_direction, "app/cases/repository.py", "from app.signals.models import Signal\n"),
     (_import_style, "app/signals/service.py", "import os, sys\n"),
     (_import_style, "app/signals/service.py", "from . import repository\n"),
     (_import_style, "app/signals/service.py", "from app.signals.repository import *\n"),

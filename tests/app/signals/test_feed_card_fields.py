@@ -9,7 +9,7 @@ from app.core import ids
 from app.organizations.enums import DepartmentSource
 from app.organizations.models import Organization, OrganizationDepartment
 from app.signals.enums import EvalLabel
-from app.signals.models import SignalEval
+from app.cases.models import SignalEval
 from tests import database
 
 _URL = "/api/signals"

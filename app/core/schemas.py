@@ -1,3 +1,4 @@
+import math
 from enum import StrEnum
 from uuid import UUID
 
@@ -70,3 +71,8 @@ class ErrorResponse(CamelModel):
 
     trace_id: str
     error: ErrorOut
+
+
+def total_pages(total_items: int, size: int) -> int:
+    """전체 항목 수로 페이지 수 계산"""
+    return math.ceil(total_items / size)

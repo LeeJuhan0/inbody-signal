@@ -4,9 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import repository as auth_repository
 from app.auth.models import User
+from app.cases import repository as cases_repository
+from app.cases.models import SignalEval
 from app.core import clock
 from app.core.config import get_settings
-from app.core.schemas import ListData, PageOut, UserRefOut
+from app.core.schemas import ListData, PageOut, UserRefOut, total_pages
 from app.deals import repository, utils
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.exceptions import (
@@ -29,9 +31,8 @@ from app.deals.schemas import (
     ResultRequest,
 )
 from app.signals import repository as signals_repository
-from app.signals import utils as signals_utils
 from app.signals.enums import EvalLabel, LabelSource
-from app.signals.models import Signal, SignalAnalysis, SignalEval
+from app.signals.models import Signal, SignalAnalysis
 
 
 async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> ClaimOut:
@@ -44,7 +45,7 @@ async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) ->
     owner = await auth_repository.get_user(session, user_id)
     today = clock.today_kst()
     before = signal.judge_tier(today, get_settings().now_window_months)
-    signal.attach_deal(await repository.save_deal(session, signal.id, owner, clock.now_utc(), before.tier, before.lowered_reason))
+    await repository.save_deal(session, signal, owner, clock.now_utc(), before.tier, before.lowered_reason)
     judgment = signal.judge_tier(today, get_settings().now_window_months)
     return ClaimOut(
         deal_id=signal.deal.id,
@@ -73,7 +74,7 @@ async def list_deals(
     return ListData(
         items=[_deal_out(deal, signal, analysis, viewer) for deal, signal, analysis in rows],
         page=PageOut(
-            page=page, size=size, total_items=total_items, total_pages=signals_utils.total_pages(total_items, size)
+            page=page, size=size, total_items=total_items, total_pages=total_pages(total_items, size)
         ),
     )
 
@@ -108,7 +109,7 @@ async def get_profile(session: AsyncSession, user_id: UUID, page: int, size: int
             )
             for deal, signal, analysis in rows
         ],
-        page=PageOut(page=page, size=size, total_items=total, total_pages=signals_utils.total_pages(total, size)),
+        page=PageOut(page=page, size=size, total_items=total, total_pages=total_pages(total, size)),
     )
 
 
@@ -173,14 +174,14 @@ async def record_result(session: AsyncSession, user_id: UUID, deal_id: UUID, req
 
 async def _sync_signal_eval(session: AsyncSession, signal_id: UUID, request: ResultRequest) -> tuple[bool, EvalLabel | None]:
     """구매 여부에 맞춰 평가 행을 넣거나 고치거나 지우기"""
-    signal_eval = await signals_repository.get_signal_eval(session, signal_id)
+    signal_eval = await cases_repository.get_signal_eval(session, signal_id)
 
     if signal_eval is not None and signal_eval.label_source != LabelSource.DEAL_RESULT:
         return False, signal_eval.label
 
     if request.org_purchased != OrgPurchased.YES:
         if signal_eval is not None:
-            await signals_repository.delete_signal_eval(session, signal_eval)
+            await cases_repository.delete_signal_eval(session, signal_eval)
         return False, None
 
     if signal_eval is not None:
@@ -188,7 +189,7 @@ async def _sync_signal_eval(session: AsyncSession, signal_id: UUID, request: Res
         return False, signal_eval.label
 
     signal = await signals_repository.get_signal_for_update(session, signal_id)
-    await signals_repository.save_signal_eval(session, _positive_eval(signal, request))
+    await cases_repository.save_signal_eval(session, _positive_eval(signal, request))
     return True, EvalLabel.POSITIVE
 
 

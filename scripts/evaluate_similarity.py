@@ -1,8 +1,8 @@
 import asyncio
 import sys
 
+from app.cases import service
 from app.clients import postgres
-from app.signals import service
 
 
 async def main() -> None:

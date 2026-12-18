@@ -7,7 +7,9 @@ from fastapi.testclient import TestClient
 from app.bids.models import BidNotice
 from app.core import ids
 from app.signals.enums import AnalysisStatus, EvalLabel, NegReason, TopicType
-from app.signals.models import Signal, SignalChunk, SignalEval, SignalSimilarCase
+from app.signals.models import Signal
+from app.cases.models import SignalSimilarCase
+from app.cases.models import SignalChunk, SignalEval
 from tests import database
 
 

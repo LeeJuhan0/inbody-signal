@@ -1,4 +1,4 @@
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 
 
 class DomainError(HTTPException):
@@ -54,3 +54,12 @@ class RateLimitedError(DomainError):
             status_code=429, code="RATE_LIMITED", message="요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요."
         )
         self.headers = {"Retry-After": "60"}
+
+
+class SignalNotFoundError(DomainError):
+    """없는 기사, 404"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND, code="SIGNAL_NOT_FOUND", message="기사를 찾을 수 없습니다."
+        )

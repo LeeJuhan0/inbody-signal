@@ -4,8 +4,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.organizations.enums import DepartmentSource
 from app.organizations import utils
+from app.organizations.enums import DepartmentSource
 from app.organizations.models import Organization, OrganizationAlias, OrganizationDepartment
 
 
