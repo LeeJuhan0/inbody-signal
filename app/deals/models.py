@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Uuid
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, backref, mapped_column, relationship
 
 from app.auth.models import User
 from app.core import ids
@@ -11,6 +11,7 @@ from app.core.orm import Base, enum_type
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.exceptions import ClosedDealStageError, ContactRequiresMeetingError
 from app.signals.enums import LoweredReason, Tier
+from app.signals.models import Signal
 
 
 class Deal(Base):
@@ -32,7 +33,8 @@ class Deal(Base):
     claimed_lowered_reason: Mapped[LoweredReason | None] = mapped_column(enum_type(LoweredReason, "lowered_reason"))
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
-    owner: Mapped[User] = relationship(lazy="raise")
+    owner: Mapped[User] = relationship(lazy="joined", innerjoin=True)
+    signal: Mapped[Signal] = relationship(lazy="raise", backref=backref("deal", uselist=False, lazy="raise"))
     result: Mapped["DealResult | None"] = relationship(lazy="raise")
 
     def start_edit(self, user_id: UUID, version: int) -> None:
