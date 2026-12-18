@@ -25,6 +25,7 @@ async def main() -> None:
     for url in new_urls:
         async with postgres.transaction() as session:
             accepted = await signals_service.collect_article(session, url)
+
         if accepted is not None:
             await deps.analyze_signal(*accepted)
             accepted_count += 1

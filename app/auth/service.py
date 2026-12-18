@@ -34,10 +34,12 @@ async def login(session: AsyncSession, request: LoginRequest) -> tuple[TokenOut,
     """아이디 비밀번호 검증 토큰 발급"""
     identity = await repository.find_password_identity(session, request.login_id)
     password_hash = identity.password_hash if identity and identity.password_hash else await asyncio.to_thread(_dummy_password_hash)
+
     if not await asyncio.to_thread(utils.verify_password, password_hash, request.password) or identity is None:
         raise InvalidCredentialsError()
 
     user = await repository.get_user(session, identity.user_id)
+
     if not utils.is_access_allowed(user.is_active):
         raise AccountNotAllowedError()
 
@@ -52,16 +54,20 @@ async def refresh(session: AsyncSession, refresh_token: str | None) -> tuple[Tok
 
     now = clock.now_utc()
     saved = await repository.find_refresh_token_for_update(session, utils.hash_refresh_token(refresh_token))
+
     if saved is None or saved.expires_at <= now:
         raise RefreshTokenInvalidError()
 
     user = await repository.get_user(session, saved.user_id)
+
     if saved.replaced_by_id is not None:
         await repository.revoke_refresh_tokens(session, user.id, now)
         raise RefreshTokenInvalidError()
+
     if not utils.is_access_allowed(user.is_active):
         await repository.revoke_refresh_tokens(session, user.id, now)
         raise AccountNotAllowedError()
+
     if saved.revoked_at is not None:
         raise RefreshTokenInvalidError()
 
@@ -82,6 +88,7 @@ async def logout(session: AsyncSession, refresh_token: str | None) -> None:
 async def get_me(session: AsyncSession, user_id: UUID) -> MeOut:
     """로그인한 사용자 본인 정보 조회"""
     user = await repository.find_user(session, user_id)
+
     if user is None:
         raise UnauthorizedError()
 
@@ -100,11 +107,13 @@ async def get_me(session: AsyncSession, user_id: UUID) -> MeOut:
 async def reset_password(session: AsyncSession, login_id: str, password: str) -> None:
     """운영자의 비밀번호 교체와 Refresh 전체 폐기"""
     invalid_field = utils.invalid_account_field(login_id, login_id, password)
+
     if invalid_field is not None:
         raise AccountInputError(invalid_field)
 
     password_hash = await asyncio.to_thread(utils.hash_password, password)
     identity = await repository.find_password_identity(session, login_id)
+
     if identity is None:
         raise LoginIdNotFoundError()
 
@@ -128,11 +137,13 @@ async def _issue_tokens(session: AsyncSession, user_id: UUID, now: datetime) -> 
 async def create_account(session: AsyncSession, login_id: str, name: str, password: str, is_admin: bool) -> UUID:
     """운영자가 만드는 사용자와 비밀번호 로그인 수단"""
     invalid_field = utils.invalid_account_field(login_id, name, password)
+
     if invalid_field is not None:
         raise AccountInputError(invalid_field)
 
     password_hash = await asyncio.to_thread(utils.hash_password, password)
     role = UserRole.ADMIN if is_admin else UserRole.MEMBER
+
     if await repository.find_password_identity(session, login_id) is not None:
         raise LoginIdTakenError()
 
@@ -150,8 +161,11 @@ async def signup(session: AsyncSession, request: SignupRequest) -> SignupOut:
 async def ensure_admin(session: AsyncSession, user_id: UUID) -> UUID:
     """관리자인지 확인하고 사용자 id 돌려주기"""
     user = await repository.find_user(session, user_id)
+
     if user is None or not user.is_active:
         raise UnauthorizedError()
+
     if user.role != UserRole.ADMIN:
         raise AdminOnlyError()
+
     return user.id

@@ -22,10 +22,13 @@ def invalid_account_field(login_id: str, name: str, password: str) -> str | None
     """길이 규칙을 어긴 첫 필드 이름"""
     if not 1 <= len(login_id) <= LOGIN_ID_MAX_LENGTH:
         return "loginId"
+
     if not 1 <= len(name) <= NAME_MAX_LENGTH:
         return "name"
+
     if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
         return "password"
+
     return None
 
 

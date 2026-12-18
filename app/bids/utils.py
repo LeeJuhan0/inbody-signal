@@ -31,6 +31,7 @@ def match_notices(
     """기사와 기관이 같은 공고마다 시점과 같은 시설 근거"""
     if not org_name:
         return []
+
     return [
         (
             bid_notice_no,
@@ -47,10 +48,13 @@ def summarize(matches: list[tuple[str, date, BidTiming, str]]) -> tuple[Procurem
     """대조 결과의 상태와 가장 이른 같은 시설 공고"""
     same_facility = sorted((notice_date, no) for no, notice_date, _, evidence in matches if evidence)
     first_date, first_no = same_facility[0] if same_facility else (None, None)
+
     if any(evidence and timing == BidTiming.BEFORE_PUBLISHED for _, _, timing, evidence in matches):
         return ProcurementStatus.ALREADY_ORDERED, first_date, first_no
+
     if same_facility:
         return ProcurementStatus.NOTICE_POSTED, first_date, first_no
+
     status = ProcurementStatus.OTHER_NOTICE_SAME_ORG if matches else ProcurementStatus.NOT_FOUND
     return status, None, None
 
@@ -61,23 +65,30 @@ def is_same_org(article_org: str, demand_org: str | None, notice_org: str | None
     province = _compact(article_org.split()[0]) if " " in article_org else ""
     for org in filter(None, (_compact(demand_org), _compact(notice_org))):
         contained = len(org) >= _MIN_ORG_CHARS and org != province and org not in _RENAMED_ORGS.values()
+
         if any(name in org or (contained and org in name) for name in names):
             return True
+
     return False
 
 
 def facility_evidence(facility_type: str | None, org_name: str, article_title: str, notice_title: str) -> str:
     """공고명에서 기사의 시설로 본 근거 단어, 없으면 빈 문자열"""
     found = re.search(_FACILITY_WORDS[facility_type], notice_title) if facility_type in _FACILITY_WORDS else None
+
     if found:
         return found.group()
+
     org = _compact(org_name)
     compact_title = _compact(notice_title)
+
     if org in compact_title:
         return org_name
+
     for word in _TITLE_WORD.findall(article_title):
         if word not in _GENERIC_WORDS and word not in org and word in compact_title:
             return word
+
     return ""
 
 

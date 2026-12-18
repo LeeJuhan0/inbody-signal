@@ -236,6 +236,7 @@ class SignalSubmitRequest(CamelModel):
         """제목과 본문이 함께 왔는지 확인"""
         if (self.title is None) != (self.body is None):
             raise ValueError("title 과 body 는 함께 보내야 합니다")
+
         return self
 
 

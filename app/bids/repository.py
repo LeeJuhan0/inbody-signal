@@ -14,6 +14,7 @@ async def list_notices(session: AsyncSession, bid_notice_nos: list[str]) -> list
     """공고번호 목록으로 입찰공고 조회"""
     if not bid_notice_nos:
         return []
+
     statement = select(BidNotice).where(BidNotice.bid_notice_no.in_(bid_notice_nos))
     return list(await session.scalars(statement))
 
@@ -34,6 +35,7 @@ async def save_new_notices(session: AsyncSession, rows: list[dict[str, Any]]) ->
     """이미 있는 공고번호는 건너뛰고 저장한 건수"""
     if not rows:
         return 0
+
     statement = insert(BidNotice).values(rows).on_conflict_do_nothing(index_elements=["bid_notice_no"])
     return len((await session.scalars(statement.returning(BidNotice.bid_notice_no))).all())
 

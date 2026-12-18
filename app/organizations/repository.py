@@ -13,6 +13,7 @@ async def list_departments(session: AsyncSession, organization_ids: list[UUID]) 
     """기관들에 저장된 담당 부서"""
     if not organization_ids:
         return []
+
     statement = select(OrganizationDepartment).where(OrganizationDepartment.organization_id.in_(organization_ids))
     return list(await session.scalars(statement))
 
@@ -27,6 +28,7 @@ async def save_user_department(
         OrganizationDepartment.source == DepartmentSource.USER_INPUT,
     )
     department = (await session.scalars(statement)).one_or_none()
+
     if department is None:
         department = OrganizationDepartment(
             organization_id=organization_id, facility_type=facility_type, source=DepartmentSource.USER_INPUT
@@ -43,8 +45,10 @@ async def get_or_create_organization(session: AsyncSession, name: str) -> UUID:
     """표기가 같은 기관을 찾고 없으면 만들기"""
     alias = utils.normalize_org_name(name)
     known_id = await session.scalar(select(OrganizationAlias.organization_id).where(OrganizationAlias.alias == alias))
+
     if known_id is not None:
         return known_id
+
     await session.execute(insert(Organization).values(name=name).on_conflict_do_nothing(index_elements=["name"]))
     organization_id = (await session.scalars(select(Organization.id).where(Organization.name == name))).one()
     await session.execute(

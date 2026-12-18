@@ -47,8 +47,10 @@ async def _list_items(client: httpx2.AsyncClient, product_no: str, start: date, 
         except (httpx2.HTTPError, KeyError, ValueError) as error:
             raise RuntimeError(f"나라장터 조회 실패 {start}~{end} {product_no}: {type(error).__name__}") from None
         items += body.get("items") or []
+
         if len(items) >= int(body.get("totalCount") or 0):
             return items
+
         page += 1
 
 

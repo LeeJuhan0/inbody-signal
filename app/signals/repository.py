@@ -47,8 +47,10 @@ def _analyzed_signals() -> Select[tuple[Signal]]:
 async def get_analyzed_signal(session: AsyncSession, signal_id: UUID) -> Signal:
     """분석이 끝난 기사 한 건, 없거나 분석 중이면 예외"""
     signal = (await session.scalars(_analyzed_signals().where(Signal.id == signal_id))).unique().one_or_none()
+
     if signal is None:
         raise SignalNotFoundError()
+
     return signal
 
 
@@ -73,8 +75,10 @@ async def get_case(session: AsyncSession, case_id: UUID) -> tuple[SignalEval, Si
         .where(SignalEval.id == case_id)
     )
     row = (await session.execute(statement)).one_or_none()
+
     if row is None:
         raise CaseNotFoundError()
+
     return row[0], row[1], row[2]
 
 
@@ -86,6 +90,7 @@ async def list_eval_chunks(session: AsyncSession, signal_eval_id: UUID) -> list[
 async def list_analyzed_signals(session: AsyncSession, facility_type: str | None) -> list[Signal]:
     """분석이 끝난 기사와 판정용 관계 조회"""
     statement = _analyzed_signals()
+
     if facility_type is not None:
         statement = statement.where(Signal.analysis.has(SignalAnalysis.facility_type == facility_type))
     return list((await session.scalars(statement)).unique())
@@ -123,8 +128,10 @@ async def list_price_ranges(session: AsyncSession, facility_types: list[str]) ->
 async def get_signal(session: AsyncSession, signal_id: UUID) -> Signal:
     """id로 기사 조회, 없으면 예외"""
     signal = await session.get(Signal, signal_id)
+
     if signal is None:
         raise SignalNotFoundError()
+
     return signal
 
 
@@ -144,8 +151,10 @@ async def list_comments(session: AsyncSession, signal_id: UUID, offset: int, lim
 async def get_comment(session: AsyncSession, comment_id: UUID) -> Comment:
     """id로 댓글 조회, 없으면 예외"""
     comment = await session.get(Comment, comment_id)
+
     if comment is None:
         raise CommentNotFoundError()
+
     return comment
 
 
@@ -178,8 +187,10 @@ async def get_signal_for_update(session: AsyncSession, signal_id: UUID) -> Signa
         )
     )
     signal = (await session.scalars(statement)).unique().one_or_none()
+
     if signal is None:
         raise SignalNotFoundError()
+
     return signal
 
 
@@ -278,8 +289,10 @@ async def lock_signal(session: AsyncSession, signal_id: UUID) -> Signal:
     """기사 행을 잠그고 최신 값으로 조회"""
     statement = select(Signal).where(Signal.id == signal_id).with_for_update()
     signal = (await session.scalars(statement.execution_options(populate_existing=True))).one_or_none()
+
     if signal is None:
         raise SignalNotFoundError()
+
     return signal
 
 
@@ -333,6 +346,7 @@ async def list_match_inputs(
     statement = select(
         Signal.id, SignalAnalysis.org_name, SignalAnalysis.facility_type, Signal.title, Signal.published_at
     ).join(SignalAnalysis, SignalAnalysis.signal_id == Signal.id)
+
     if signal_id is not None:
         statement = statement.where(Signal.id == signal_id)
     return [tuple(row) for row in await session.execute(statement.order_by(Signal.id))]
