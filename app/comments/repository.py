@@ -5,9 +5,8 @@ from sqlalchemy import column, func, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
-from app.comments.exceptions import CommentNotFoundError
+from app.comments.exceptions import CommentNotFoundError, SignalNotFoundError
 from app.comments.models import Comment
-from app.core.exceptions import SignalNotFoundError
 
 
 async def ensure_signal(session: AsyncSession, signal_id: UUID) -> None:
