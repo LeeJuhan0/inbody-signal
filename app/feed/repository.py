@@ -11,8 +11,8 @@ from app.auth.models import User
 from app.cases import utils as cases_utils
 from app.cases.models import SignalSimilarCase
 from app.cases.models import SignalChunk
-from app.core.exceptions import SignalNotFoundError
 from app.feed.enums import AnalysisStatus, ClusterAction, Tier
+from app.feed.exceptions import SignalNotFoundError
 from app.feed.models import (
     SignalIngest,
     Signal,
