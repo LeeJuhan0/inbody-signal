@@ -52,7 +52,7 @@ async def submit_signal(
     """기사 주소 접수 뒤 분석 예약"""
     signal_id, published_at_known = await service.submit_signal(session, user_id, request)
     background_tasks.add_task(deps.analyze_signal, signal_id, published_at_known)
-    return ApiResponse(trace_id=trace_id, data=SignalSubmitOut(signal_id=signal_id, status=AnalysisStatus.ANALYZING))
+    return ApiResponse(trace_id=trace_id, data=SignalSubmitOut.of(signal_id, AnalysisStatus.ANALYZING))
 
 
 @router.get("/signals/{signal_id}/analysis", response_model=ApiResponse[AnalysisOut])
@@ -155,7 +155,7 @@ async def list_new_urls(
     request: NewUrlsData, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
 ) -> ApiResponse[NewUrlsData]:
     """수집 람다가 찾은 주소 가운데 새 주소만"""
-    return ApiResponse(trace_id=trace_id, data=NewUrlsData(urls=await service.list_new_urls(session, request.urls)))
+    return ApiResponse(trace_id=trace_id, data=NewUrlsData.of(await service.list_new_urls(session, request.urls)))
 
 
 @internal_router.post("/articles", response_model=ApiResponse[CollectedOut])
