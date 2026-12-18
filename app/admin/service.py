@@ -51,7 +51,7 @@ from app.bids.enums import ProcurementStatus
 from app.cases.models import SignalEval
 from app.core import clock
 from app.core.config import get_settings
-from app.core.schemas import ListData, PageOut, UserRefOut, total_pages
+from app.core.schemas import ListData, PageOut, UserRefOut
 from app.deals import repository as deals_repository
 from app.deals.enums import DealStage
 from app.deals.models import Deal
@@ -84,7 +84,7 @@ async def list_inquiries(
             for inquiry, author_name in rows
         ],
         page=PageOut(
-            page=page, size=size, total_items=total_items, total_pages=total_pages(total_items, size)
+            page=page, size=size, total_items=total_items
         ),
     )
 
@@ -318,7 +318,7 @@ async def list_rep_deals(session: AsyncSession, user_id: UUID, page: int, size: 
             for deal, _, signal, analysis, notice_date, result in facts
         ],
         page=PageOut(
-            page=page, size=size, total_items=total_items, total_pages=total_pages(total_items, size)
+            page=page, size=size, total_items=total_items
         ),
     )
 
@@ -521,7 +521,7 @@ async def list_rule_errors(
             for error in errors[(page - 1) * size : page * size]
         ],
         page=PageOut(
-            page=page, size=size, total_items=len(errors), total_pages=total_pages(len(errors), size)
+            page=page, size=size, total_items=len(errors)
         ),
     )
 

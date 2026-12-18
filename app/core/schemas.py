@@ -1,8 +1,9 @@
 import math
 from enum import StrEnum
+from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainSerializer
+from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainSerializer, computed_field
 from pydantic.alias_generators import to_camel, to_snake
 
 
@@ -34,6 +35,11 @@ class UserRefOut(CamelModel):
     user_id: UUID
     name: str
 
+    @classmethod
+    def of(cls, user_id: UUID, name: str) -> Self:
+        """사용자 id와 이름으로 조립"""
+        return cls(user_id=user_id, name=name)
+
 
 class PageOut(CamelModel):
     """오프셋 페이지 정보"""
@@ -41,7 +47,12 @@ class PageOut(CamelModel):
     page: int
     size: int
     total_items: int
-    total_pages: int
+
+    @computed_field
+    @property
+    def total_pages(self) -> int:
+        """전체 페이지 수 계산"""
+        return math.ceil(self.total_items / self.size)
 
 
 class ListData[T](CamelModel):
@@ -50,11 +61,21 @@ class ListData[T](CamelModel):
     items: list[T]
     page: PageOut
 
+    @classmethod
+    def of(cls, items: list[T], page: int, size: int, total_items: int) -> Self:
+        """항목과 페이지 정보로 조립"""
+        return cls(items=items, page=PageOut(page=page, size=size, total_items=total_items))
+
 
 class ItemsData[T](CamelModel):
     """페이지 없는 묶음 조회 응답 data"""
 
     items: list[T]
+
+    @classmethod
+    def of(cls, items: list[T]) -> Self:
+        """항목 목록으로 조립"""
+        return cls(items=items)
 
 
 class ApiResponse[T](CamelModel):
@@ -77,8 +98,3 @@ class ErrorResponse(CamelModel):
 
     trace_id: str
     error: ErrorOut
-
-
-def total_pages(total_items: int, size: int) -> int:
-    """전체 항목 수로 페이지 수 계산"""
-    return math.ceil(total_items / size)

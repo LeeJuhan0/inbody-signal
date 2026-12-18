@@ -1,11 +1,12 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Self
 from uuid import UUID
 
 from pydantic import StringConstraints
 
 from app.core.schemas import CamelModel
 from app.inquiries.enums import InquiryType
+from app.inquiries.models import Inquiry
 
 
 class InquiryRequest(CamelModel):
@@ -21,3 +22,8 @@ class InquiryCreatedOut(CamelModel):
 
     inquiry_id: UUID
     created_at: datetime
+
+    @classmethod
+    def of(cls, inquiry: Inquiry) -> Self:
+        """저장된 문의로 조립"""
+        return cls(inquiry_id=inquiry.id, created_at=inquiry.created_at)
