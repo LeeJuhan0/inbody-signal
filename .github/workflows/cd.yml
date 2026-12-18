@@ -35,7 +35,7 @@ jobs:
       - name: EC2 에 배포
         run: |
           registry="${IMAGE%%/*}"
-          script="aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin $registry && docker pull -q $IMAGE:api-$TAG && docker run --rm $IMAGE:api-$TAG cat infra/deploy/deploy.sh | bash -s $IMAGE $TAG"
+          script="aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin $registry && docker pull -q $IMAGE:api-$TAG && docker run --rm $IMAGE:api-$TAG cat infra/deploy/deploy.sh > /root/deploy.sh && bash /root/deploy.sh $IMAGE $TAG < /dev/null"
           command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
             --parameters "$(jq -cn --arg s "$script" '{commands: [$s], executionTimeout: ["900"]}')" \
             --query Command.CommandId --output text)
