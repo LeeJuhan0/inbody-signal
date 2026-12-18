@@ -6,9 +6,9 @@ from typing import Any
 from uuid import UUID
 
 from app.bids.enums import ProcurementStatus
-from app.signals.enums import CaseOutcome, EvalLabel, LoweredReason, NegReason, Tier, TopicType, WinnerType
-from app.signals.enums import Tier, TopicType
-from app.signals.enums import CaseOutcome, LoweredReason, Tier
+from app.feed.enums import CaseOutcome, EvalLabel, LoweredReason, NegReason, Tier, TopicType, WinnerType
+from app.feed.enums import Tier, TopicType
+from app.feed.enums import CaseOutcome, LoweredReason, Tier
 
 _NEGATIVE_OUTCOMES = {
     NegReason.POST_OPENING: CaseOutcome.POST_OPENING,

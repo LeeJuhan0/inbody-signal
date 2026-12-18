@@ -56,9 +56,9 @@ from app.deals.enums import DealStage
 from app.inquiries import repository as inquiries_repository
 from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.models import Inquiry
-from app.signals import utils as signals_utils
-from app.signals.enums import ClusterAction, EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
-from app.signals.models import Signal
+from app.feed import utils as feed_utils
+from app.feed.enums import ClusterAction, EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
+from app.feed.models import Signal
 
 
 async def list_inquiries(
@@ -372,7 +372,7 @@ _SIMILARITY_RUN_LIMIT = 10
 def _resolve_year_period(first_day: date | None, last_day: date | None) -> tuple[date, date]:
     """빈 쪽을 최근 1년으로 채우고 순서 확인"""
     last = last_day or clock.today_kst()
-    return resolve_period(first_day or signals_utils.add_months(last, -12) + timedelta(days=1), last)
+    return resolve_period(first_day or feed_utils.add_months(last, -12) + timedelta(days=1), last)
 
 
 async def _eval_facts(session: AsyncSession, first: date, last: date) -> list[EvalFact]:

@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi.testclient import TestClient
 
-from app.signals.enums import TopicType
+from app.feed.enums import TopicType
 
 
 def _hold(client: TestClient, headers: dict[str, str], signal_id: UUID) -> Any:

@@ -8,7 +8,7 @@ from app.admin.enums import RuleErrorType
 from app.core.schemas import CamelModel, CamelValue, PageOut, UserRefOut
 from app.deals.enums import OrgPurchased, PurchaseRoute
 from app.inquiries.enums import InquiryStatus, InquiryType
-from app.signals.enums import EvalLabel, TopicType
+from app.feed.enums import EvalLabel, TopicType
 
 
 class InquiryListItemOut(CamelModel):

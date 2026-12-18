@@ -12,8 +12,8 @@ from app.bids.models import BidMatch, BidNotice, SignalProcurement
 from app.clients import g2b
 from app.core import clock, ids
 from app.organizations.models import Organization
-from app.signals.enums import AnalysisStatus
-from app.signals.models import Signal, SignalAnalysis
+from app.feed.enums import AnalysisStatus
+from app.feed.models import Signal, SignalAnalysis
 from scripts import collect_bids
 from tests import database
 

@@ -10,7 +10,7 @@ from app.core import clock, ids
 from app.core.config import get_settings
 from app.deals.enums import DealStage
 from app.deals.models import Deal, DealStageHistory
-from app.signals.enums import Tier, TopicType
+from app.feed.enums import Tier, TopicType
 from tests import database
 
 

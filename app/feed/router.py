@@ -4,9 +4,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 
 from app import deps
 from app.core.schemas import ApiResponse
-from app.signals import service
-from app.signals.enums import AnalysisStatus, Tier
-from app.signals.schemas import (
+from app.feed import service
+from app.feed.enums import AnalysisStatus, Tier
+from app.feed.schemas import (
     AnalysisOut,
     SignalSubmitOut,
     SignalSubmitRequest,
@@ -19,7 +19,7 @@ from app.signals.schemas import (
     RestoreOut,
 )
 
-router = APIRouter(prefix="/api", tags=["signals"])
+router = APIRouter(prefix="/api", tags=["feed"])
 
 
 @router.get("/signals", response_model=ApiResponse[FeedData])

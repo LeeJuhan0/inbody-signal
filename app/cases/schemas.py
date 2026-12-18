@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from app.core.schemas import CamelModel, CamelValue
-from app.signals.enums import CaseOutcome, WinnerType
+from app.feed.enums import CaseOutcome, WinnerType
 
 
 class HighlightOut(CamelModel):

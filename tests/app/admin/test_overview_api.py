@@ -7,8 +7,8 @@ from sqlalchemy import update
 
 from app.admin import service
 from app.core import clock
-from app.signals.enums import TopicType
-from app.signals.models import Signal
+from app.feed.enums import TopicType
+from app.feed.models import Signal
 from tests import database
 
 WON = {"inbodyWon": True, "orgPurchased": "yes", "purchaseRoute": "mall", "contractAmountKrw": 47000000}

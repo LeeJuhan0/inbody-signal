@@ -13,7 +13,7 @@ from app.auth.enums import UserRole
 from app.auth.models import RefreshToken, User
 from app.deals.models import Deal, DealResult
 from app.main import create_app
-from app.signals.models import Signal, SignalAnalysis
+from app.feed.models import Signal, SignalAnalysis
 from app.cases.models import SignalEval
 from tests import database
 from tests.app.conftest import TEST_PASSWORD

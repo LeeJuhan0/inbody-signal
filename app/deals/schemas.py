@@ -6,7 +6,7 @@ from pydantic import AwareDatetime, Field, StringConstraints, field_validator, m
 
 from app.core.schemas import CamelModel, CamelValue, PageOut, SnakeInput, UserRefOut
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
-from app.signals.enums import EvalLabel, Tier
+from app.feed.enums import EvalLabel, Tier
 
 
 class ClaimOut(CamelModel):
