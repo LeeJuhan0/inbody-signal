@@ -1,9 +1,11 @@
+from typing import Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.auth import utils
 from app.auth.enums import IdentityProvider, UserRole
+from app.auth.models import User, UserIdentity
 from app.core.schemas import CamelModel
 
 
@@ -21,11 +23,22 @@ class SignupRequest(CamelModel):
     name: str = Field(min_length=1, max_length=utils.NAME_MAX_LENGTH)
     password: str = Field(min_length=utils.PASSWORD_MIN_LENGTH, max_length=utils.PASSWORD_MAX_LENGTH)
 
+    @field_validator("login_id", "name")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        """아이디와 이름의 앞뒤 공백 제거"""
+        return value.strip()
+
 
 class SignupOut(CamelModel):
     """가입한 사용자 id"""
 
     user_id: UUID
+
+    @classmethod
+    def of(cls, user_id: UUID) -> Self:
+        """사용자 id로 조립"""
+        return cls(user_id=user_id)
 
 
 class TokenOut(CamelModel):
@@ -33,6 +46,11 @@ class TokenOut(CamelModel):
 
     access_token: str
     expires_in: int
+
+    @classmethod
+    def of(cls, access_token: str, expires_in: int) -> Self:
+        """토큰과 남은 초로 조립"""
+        return cls(access_token=access_token, expires_in=expires_in)
 
 
 class IdentityOut(CamelModel):
@@ -51,3 +69,16 @@ class MeOut(CamelModel):
     employee_no: str | None
     department: str | None
     identities: list[IdentityOut]
+
+    @classmethod
+    def of(cls, user: User, identities: list[UserIdentity]) -> Self:
+        """사용자와 로그인 수단으로 조립"""
+        return cls(
+            user_id=user.id,
+            name=user.name,
+            email=utils.first_email([identity.email for identity in identities]),
+            role=user.role,
+            employee_no=user.employee_no,
+            department=user.department,
+            identities=[IdentityOut(provider=identity.provider) for identity in identities],
+        )
