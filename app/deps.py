@@ -1,3 +1,4 @@
+import time
 import logging
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -63,6 +64,7 @@ async def get_admin_user_id(session: DbSession, user_id: UUID = Depends(get_curr
 
 async def analyze_signal(signal_id: UUID, published_at_known: bool) -> None:
     """응답 뒤에 기사 분석을 돌리고 성패 기록"""
+    started = time.monotonic()
     try:
         async with postgres.transaction() as session:
             title, body, _, published_at = await signals_service.read_submitted(session, signal_id)
@@ -74,7 +76,9 @@ async def analyze_signal(signal_id: UUID, published_at_known: bool) -> None:
                 session, signal_id, values, chunks, vectors, None if published_at_known else extracted_date
             )
             await bids_service.match_signals(session, await signals_service.list_match_inputs(session, signal_id))
-    except Exception:
+            await signals_service.record_ingest(session, signal_id, int((time.monotonic() - started) * 1000), None)
+    except Exception as error:
         _logger.exception("기사 분석 실패 signal_id=%s", signal_id)
         async with postgres.transaction() as session:
             await signals_service.fail_analysis(session, signal_id)
+            await signals_service.record_ingest(session, signal_id, None, type(error).__name__)

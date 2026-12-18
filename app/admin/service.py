@@ -13,6 +13,9 @@ from app.admin.schemas import (
     InquiryListItemOut,
     AssumptionsOut,
     ClusteringOut,
+    IngestFailureOut,
+    IngestOut,
+    IngestRecentOut,
     DatasetOut,
     EvaluationOut,
     FacilityRevenueOut,
@@ -360,6 +363,9 @@ async def get_impact(session: AsyncSession, first_day: date | None, last_day: da
     )
 
 
+_INGEST_WINDOW_HOURS = 24
+_INGEST_FAILURE_LIMIT = 20
+_INGEST_RECENT_LIMIT = 2
 _SIMILARITY_RUN_LIMIT = 10
 
 
@@ -508,4 +514,30 @@ async def list_rule_errors(
         page=PageOut(
             page=page, size=size, total_items=len(errors), total_pages=total_pages(len(errors), size)
         ),
+    )
+
+
+async def get_ingest(session: AsyncSession) -> IngestOut:
+    """실패 기사와 최근 적재량, 걸린 시간"""
+    count, average = await repository.get_ingest_stats(session, clock.now_utc() - timedelta(hours=_INGEST_WINDOW_HOURS))
+    return IngestOut(
+        window_hours=_INGEST_WINDOW_HOURS,
+        succeeded_count=count,
+        per_half_hour=round(count / (_INGEST_WINDOW_HOURS * 2), 2),
+        avg_latency_ms=round(average) if average is not None else None,
+        failures=[
+            IngestFailureOut(
+                signal_id=signal.id,
+                title=signal.title,
+                article_url=signal.article_url,
+                reason=ingest.error_reason if ingest else None,
+                attempt_count=ingest.attempt_count if ingest else 0,
+                failed_at=ingest.finished_at if ingest else signal.updated_at,
+            )
+            for signal, ingest in await repository.list_failed_ingests(session, _INGEST_FAILURE_LIMIT)
+        ],
+        recent=[
+            IngestRecentOut(signal_id=signal.id, title=signal.title, latency_ms=ingest.latency_ms, finished_at=ingest.finished_at)
+            for signal, ingest in await repository.list_recent_ingests(session, _INGEST_RECENT_LIMIT)
+        ],
     )

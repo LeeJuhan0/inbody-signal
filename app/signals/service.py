@@ -522,6 +522,12 @@ async def save_analysis(
     signal.finish_analysis()
 
 
+async def record_ingest(session: AsyncSession, signal_id: UUID, latency_ms: int | None, error_reason: str | None) -> None:
+    """적재 한 번의 걸린 시간이나 실패 사유 기록"""
+    await repository.save_ingest(session, signal_id, latency_ms, error_reason, clock.now_utc())
+    return None
+
+
 async def fail_analysis(session: AsyncSession, signal_id: UUID) -> None:
     """기사의 분석 상태를 실패로 기록"""
     (await repository.lock_signal(session, signal_id)).fail_analysis()
