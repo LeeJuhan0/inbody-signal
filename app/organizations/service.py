@@ -43,3 +43,16 @@ def _ref_out(department: OrganizationDepartment | None) -> DepartmentRefOut | No
     return DepartmentRefOut(
         name=department.dept_name, phone=department.dept_phone, notice_no=department.source_bid_notice_no
     )
+
+
+async def save_user_department(
+    session: AsyncSession, organization_id: UUID, facility_type: str, name: str, phone: str | None, user_id: UUID
+) -> None:
+    """담당자가 적은 부서를 기관과 시설 유형에 저장"""
+    await repository.save_user_department(session, organization_id, facility_type, name, phone, user_id)
+    return None
+
+
+async def get_or_create_organization(session: AsyncSession, name: str) -> UUID:
+    """표기가 같은 기관을 찾고 없으면 만들기"""
+    return await repository.get_or_create_organization(session, name)

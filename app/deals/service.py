@@ -1,11 +1,11 @@
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import repository as auth_repository
 from app.auth.models import User
-from app.cases import repository as cases_repository
-from app.cases.models import SignalEval
+from app.cases import service as cases_service
 from app.core import clock
 from app.core.config import get_settings
 from app.core.schemas import ItemsData, ListData, PageOut, UserRefOut, total_pages
@@ -32,7 +32,7 @@ from app.deals.schemas import (
     ResultRequest,
 )
 from app.feed import repository as feed_repository
-from app.feed.enums import EvalLabel, LabelSource
+from app.feed.enums import EvalLabel
 from app.feed.models import Signal, SignalAnalysis
 
 
@@ -40,19 +40,22 @@ async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) ->
     """기사를 로그인 사용자의 담당으로 지정"""
     signal = await feed_repository.get_signal_for_update(session, signal_id)
 
-    if signal.deal is not None:
-        raise SignalAlreadyClaimedError(signal.deal.owner_id, signal.deal.owner.name)
+    claimed = await repository.find_deal_of_signal(session, signal_id)
+
+    if claimed is not None:
+        raise SignalAlreadyClaimedError(claimed.owner_id, (await auth_repository.get_user(session, claimed.owner_id)).name)
 
     owner = await auth_repository.get_user(session, user_id)
     today = clock.today_kst()
-    before = signal.judge_tier(today, get_settings().now_window_months)
-    await repository.save_deal(session, signal, owner, clock.now_utc(), before.tier, before.lowered_reason)
-    judgment = signal.judge_tier(today, get_settings().now_window_months)
+    facts = await feed_repository.get_tier_facts(session, signal_id)
+    before = signal.judge_tier(today, get_settings().now_window_months, facts)
+    deal = await repository.save_deal(session, signal.id, owner.id, clock.now_utc(), before.tier, before.lowered_reason)
+    judgment = signal.judge_tier(today, get_settings().now_window_months, replace(facts, owner_name=owner.name))
     return ClaimOut(
-        deal_id=signal.deal.id,
+        deal_id=deal.id,
         signal_id=signal.id,
         owner=UserRefOut(user_id=owner.id, name=owner.name),
-        stage=signal.deal.stage,
+        stage=deal.stage,
         tier=judgment.tier,
         tier_reason=judgment.reason,
     )
@@ -61,9 +64,10 @@ async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) ->
 async def list_signal_owners(session: AsyncSession, signal_ids: list[UUID]) -> ItemsData[SignalOwnerOut]:
     """담당자가 있는 기사의 담당자"""
     deals = await repository.list_deals_of_signals(session, signal_ids)
+    names = await auth_repository.list_user_names(session, [deal.owner_id for deal in deals])
     return ItemsData(
         items=[
-            SignalOwnerOut(signal_id=deal.signal_id, owner=UserRefOut(user_id=deal.owner_id, name=deal.owner.name))
+            SignalOwnerOut(signal_id=deal.signal_id, owner=UserRefOut(user_id=deal.owner_id, name=names[deal.owner_id]))
             for deal in deals
         ]
     )
@@ -84,7 +88,7 @@ async def list_deals(
     rows = await repository.list_deals(session, owner_id, stage, is_closed, (page - 1) * size, size)
     total_items = await repository.count_deals(session, owner_id, stage, is_closed)
     return ListData(
-        items=[_deal_out(deal, signal, analysis, viewer) for deal, signal, analysis in rows],
+        items=[_deal_out(deal, signal, analysis, owner_name, viewer) for deal, signal, analysis, owner_name in rows],
         page=PageOut(
             page=page, size=size, total_items=total_items, total_pages=total_pages(total_items, size)
         ),
@@ -94,8 +98,8 @@ async def list_deals(
 async def get_deal(session: AsyncSession, user_id: UUID, deal_id: UUID) -> DealOut:
     """영업 건 한 건"""
     viewer = await auth_repository.get_user(session, user_id)
-    deal, signal, analysis = await repository.get_deal_row(session, deal_id)
-    return _deal_out(deal, signal, analysis, viewer)
+    deal, signal, analysis, owner_name = await repository.get_deal_row(session, deal_id)
+    return _deal_out(deal, signal, analysis, owner_name, viewer)
 
 
 async def get_profile(session: AsyncSession, user_id: UUID, page: int, size: int) -> ProfileData:
@@ -119,7 +123,7 @@ async def get_profile(session: AsyncSession, user_id: UUID, page: int, size: int
                 facility_type=analysis.facility_type if analysis else None,
                 stage=deal.stage,
             )
-            for deal, signal, analysis in rows
+            for deal, signal, analysis, _ in rows
         ],
         page=PageOut(page=page, size=size, total_items=total, total_pages=total_pages(total, size)),
     )
@@ -173,7 +177,7 @@ async def record_result(session: AsyncSession, user_id: UUID, deal_id: UUID, req
         request.note or None,
         now,
     )
-    is_created, label = await _sync_signal_eval(session, deal.signal_id, request)
+    is_created, label = await _sync_signal_eval(session, deal, request)
     return ResultRecordedOut(
         deal_id=deal.id,
         stage=deal.stage,
@@ -184,51 +188,32 @@ async def record_result(session: AsyncSession, user_id: UUID, deal_id: UUID, req
     )
 
 
-async def _sync_signal_eval(session: AsyncSession, signal_id: UUID, request: ResultRequest) -> tuple[bool, EvalLabel | None]:
-    """구매 여부에 맞춰 평가 행을 넣거나 고치거나 지우기"""
-    signal_eval = await cases_repository.get_signal_eval(session, signal_id)
-
-    if signal_eval is not None and signal_eval.label_source != LabelSource.DEAL_RESULT:
-        return False, signal_eval.label
-
-    if request.org_purchased != OrgPurchased.YES:
-        if signal_eval is not None:
-            await cases_repository.delete_signal_eval(session, signal_eval)
-        return False, None
-
-    if signal_eval is not None:
-        signal_eval.update_purchase(request.purchase_route, request.bid_notice_no)
-        return False, signal_eval.label
-
-    signal = await feed_repository.get_signal_for_update(session, signal_id)
-    await cases_repository.save_signal_eval(session, _positive_eval(signal, request))
-    return True, EvalLabel.POSITIVE
-
-
-def _positive_eval(signal: Signal, request: ResultRequest) -> SignalEval:
-    """담당자가 구매를 확인한 기사의 양성 평가 행"""
+async def _sync_signal_eval(session: AsyncSession, deal: Deal, request: ResultRequest) -> tuple[bool, EvalLabel | None]:
+    """구매 여부와 원 기사 값을 평가 데이터에 넘김"""
+    signal = await feed_repository.get_signal_for_update(session, deal.signal_id)
+    facts = await feed_repository.get_tier_facts(session, deal.signal_id)
     analysis = signal.analysis
-    deal = signal.deal
-    return SignalEval(
-        signal_id=signal.id,
-        article_url=signal.article_url,
-        article_title=signal.title,
-        published_at=signal.published_at,
-        org_name=(analysis.org_name if analysis else None) or "",
-        facility_type=analysis.facility_type if analysis else None,
-        topic_type=analysis.topic_type if analysis else None,
-        label=EvalLabel.POSITIVE,
-        bid_notice_no=request.bid_notice_no,
-        predicted_tier=deal.claimed_tier if deal else None,
-        predicted_lowered_reason=deal.claimed_lowered_reason if deal else None,
-        procurement_status=signal.procurement.status if signal.procurement else None,
-        confirmed_at=clock.today_kst(),
-        purchase_route=request.purchase_route,
-        label_source=LabelSource.DEAL_RESULT,
+    return await cases_service.sync_purchase_eval(
+        session,
+        signal.id,
+        request.org_purchased == OrgPurchased.YES,
+        request.purchase_route,
+        request.bid_notice_no,
+        {
+            "article_url": signal.article_url,
+            "article_title": signal.title,
+            "published_at": signal.published_at,
+            "org_name": (analysis.org_name if analysis else None) or "",
+            "facility_type": analysis.facility_type if analysis else None,
+            "topic_type": analysis.topic_type if analysis else None,
+            "predicted_tier": deal.claimed_tier,
+            "predicted_lowered_reason": deal.claimed_lowered_reason,
+            "procurement_status": facts.procurement_status,
+        },
     )
 
 
-def _deal_out(deal: Deal, signal: Signal, analysis: SignalAnalysis | None, viewer: User) -> DealOut:
+def _deal_out(deal: Deal, signal: Signal, analysis: SignalAnalysis | None, owner_name: str, viewer: User) -> DealOut:
     """보는 사람의 권한에 맞춘 영업 건 응답"""
     is_private_visible = utils.can_see_private(viewer.id, viewer.role, deal.owner_id)
     has_contact = bool(deal.contact_name or deal.contact_email or deal.contact_phone)
@@ -241,7 +226,7 @@ def _deal_out(deal: Deal, signal: Signal, analysis: SignalAnalysis | None, viewe
             org_name=analysis.org_name if analysis else None,
             article_url=signal.article_url,
         ),
-        owner=UserRefOut(user_id=deal.owner_id, name=deal.owner.name),
+        owner=UserRefOut(user_id=deal.owner_id, name=owner_name),
         target_product=deal.target_product,
         stage=deal.stage,
         meeting=MeetingOut(scheduled=deal.meeting_at is not None, at=deal.meeting_at),

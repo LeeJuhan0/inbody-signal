@@ -21,7 +21,8 @@ from app.cases.schemas import (
 from app.clients import bedrock
 from app.core import clock
 from app.core.schemas import ItemsData
-from app.feed.enums import CaseOutcome, WatchPointType
+from app.deals.enums import PurchaseRoute
+from app.feed.enums import CaseOutcome, EvalLabel, LabelSource, WatchPointType
 
 
 async def get_case(session: AsyncSession, case_id: UUID) -> CaseOut:
@@ -160,3 +161,53 @@ _EVALUATION_RUN_COUNT = 200
 
 
 _MIN_EVALUATION_CASES = 10
+
+
+async def sync_purchase_eval(
+    session: AsyncSession,
+    signal_id: UUID,
+    is_purchased: bool,
+    purchase_route: PurchaseRoute,
+    bid_notice_no: str | None,
+    article_values: dict[str, Any],
+) -> tuple[bool, EvalLabel | None]:
+    """영업 결과의 구매 여부에 맞춰 평가 행을 넣거나 고치거나 지우기"""
+    signal_eval = await repository.get_signal_eval(session, signal_id)
+
+    if signal_eval is not None and signal_eval.label_source != LabelSource.DEAL_RESULT:
+        return False, signal_eval.label
+
+    if not is_purchased:
+        if signal_eval is not None:
+            await repository.delete_signal_eval(session, signal_eval)
+        return False, None
+
+    if signal_eval is not None:
+        signal_eval.update_purchase(purchase_route, bid_notice_no)
+        return False, signal_eval.label
+
+    await repository.save_signal_eval(
+        session,
+        SignalEval(
+            signal_id=signal_id,
+            label=EvalLabel.POSITIVE,
+            bid_notice_no=bid_notice_no,
+            confirmed_at=clock.today_kst(),
+            purchase_route=purchase_route,
+            label_source=LabelSource.DEAL_RESULT,
+            **article_values,
+        ),
+    )
+    return True, EvalLabel.POSITIVE
+
+
+async def replace_signal_chunks(session: AsyncSession, signal_id: UUID, chunks: list[tuple[str, str, list[float]]]) -> None:
+    """기사의 청크와 임베딩을 새로 저장"""
+    await repository.replace_signal_chunks(session, signal_id, chunks)
+    return None
+
+
+async def replace_similar_cases(session: AsyncSession, signal_id: UUID, case_ids: list[UUID]) -> None:
+    """기사의 참고 사례를 순위대로 다시 저장"""
+    await repository.replace_similar_cases(session, signal_id, case_ids)
+    return None

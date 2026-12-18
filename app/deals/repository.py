@@ -12,21 +12,21 @@ from app.deals.models import Deal, DealResult, DealStageHistory
 from app.feed.enums import LoweredReason, Tier
 from app.feed.models import Signal, SignalAnalysis
 
-type DealRow = tuple[Deal, Signal, SignalAnalysis | None]
+type DealRow = tuple[Deal, Signal, SignalAnalysis | None, str]
 
 
 async def save_deal(
     session: AsyncSession,
-    signal: Signal,
-    owner: User,
+    signal_id: UUID,
+    owner_id: UUID,
     claimed_at: datetime,
     claimed_tier: Tier,
     claimed_lowered_reason: LoweredReason | None,
 ) -> Deal:
     """첫 단계의 영업 건과 단계 진입 기록 저장"""
     deal = Deal(
-        signal=signal,
-        owner=owner,
+        signal_id=signal_id,
+        owner_id=owner_id,
         stage=DealStage.ASSIGNED,
         stage_changed_at=claimed_at,
         claimed_tier=claimed_tier,
@@ -34,7 +34,7 @@ async def save_deal(
     )
     session.add(deal)
     await session.flush()
-    session.add(DealStageHistory(deal_id=deal.id, stage=deal.stage, entered_at=claimed_at, changed_by_id=owner.id))
+    session.add(DealStageHistory(deal_id=deal.id, stage=deal.stage, entered_at=claimed_at, changed_by_id=owner_id))
     return deal
 
 
@@ -93,12 +93,13 @@ def _with_filters[T: tuple](
 
 
 def _deal_rows() -> Select[DealRow]:
-    """영업 건과 원 기사, 분석 값을 함께 읽는 조회"""
+    """영업 건과 원 기사, 분석 값, 담당자 이름 조회"""
     return (
-        select(Deal, Signal, SignalAnalysis)
+        select(Deal, Signal, SignalAnalysis, User.name)
         .join(Signal, Signal.id == Deal.signal_id)
+        .join(User, User.id == Deal.owner_id)
         .outerjoin(SignalAnalysis, SignalAnalysis.signal_id == Signal.id)
-        .options(joinedload(Deal.owner), joinedload(Deal.result))
+        .options(joinedload(Deal.result))
     )
 
 
@@ -113,7 +114,7 @@ async def list_deals(
     """조건에 맞는 영업 건을 최근 수정순으로 한 페이지"""
     statement = _with_filters(_deal_rows(), owner_id, stage, is_closed)
     statement = statement.order_by(Deal.updated_at.desc(), Deal.id.desc()).offset(offset).limit(limit)
-    return [(deal, signal, analysis) for deal, signal, analysis in await session.execute(statement)]
+    return [(row[0], row[1], row[2], row[3]) for row in await session.execute(statement)]
 
 
 async def count_deals(session: AsyncSession, owner_id: UUID | None, stage: DealStage | None, is_closed: bool | None) -> int:
@@ -129,7 +130,7 @@ async def get_deal_row(session: AsyncSession, deal_id: UUID) -> DealRow:
     if row is None:
         raise DealNotFoundError()
 
-    return row[0], row[1], row[2]
+    return row[0], row[1], row[2], row[3]
 
 
 async def count_won_deals(session: AsyncSession, owner_id: UUID) -> int:
@@ -146,3 +147,8 @@ async def count_won_deals(session: AsyncSession, owner_id: UUID) -> int:
 async def list_deals_of_signals(session: AsyncSession, signal_ids: list[UUID]) -> list[Deal]:
     """기사들에 잡힌 영업 건"""
     return list(await session.scalars(select(Deal).where(Deal.signal_id.in_(signal_ids))))
+
+
+async def find_deal_of_signal(session: AsyncSession, signal_id: UUID) -> Deal | None:
+    """기사에 잡힌 영업 건, 없으면 None"""
+    return (await session.scalars(select(Deal).where(Deal.signal_id == signal_id))).one_or_none()

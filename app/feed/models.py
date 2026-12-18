@@ -7,9 +7,7 @@ from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String,
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.auth.models import User
 from app.bids.enums import ProcurementStatus
-from app.bids.models import SignalProcurement
 from app.core import ids
 from app.core.orm import Base, enum_type
 from app.feed import utils
@@ -23,6 +21,16 @@ class TierJudgment:
     tier: Tier
     lowered_reason: LoweredReason | None
     reason: str
+
+
+@dataclass(frozen=True)
+class TierFacts:
+    """판정에 쓰는 다른 애그리거트의 값"""
+
+    procurement_status: ProcurementStatus | None = None
+    first_notice_date: date | None = None
+    owner_name: str | None = None
+    setter_name: str | None = None
 
 
 class Signal(Base):
@@ -42,22 +50,21 @@ class Signal(Base):
     )
     cluster_id: Mapped[UUID] = mapped_column(Uuid, default=ids.new_id, index=True)
 
-    analysis: Mapped["SignalAnalysis | None"] = relationship(lazy="raise")
-    restore: Mapped["SignalRestore | None"] = relationship(lazy="raise")
-    override: Mapped["SignalOverride | None"] = relationship(lazy="raise")
-    procurement: Mapped[SignalProcurement | None] = relationship(lazy="raise")
+    analysis: Mapped["SignalAnalysis | None"] = relationship(lazy="raise", cascade="all, delete-orphan")
+    restore: Mapped["SignalRestore | None"] = relationship(lazy="raise", cascade="all, delete-orphan")
+    override: Mapped["SignalOverride | None"] = relationship(lazy="raise", cascade="all, delete-orphan")
 
-    def judge_feed_tier(self, today: date, now_window_months: int) -> TierJudgment:
+    def judge_feed_tier(self, today: date, now_window_months: int, facts: TierFacts) -> TierJudgment:
         """담당자가 정한 단계를 먼저 본 피드 판정"""
         if self.override is None:
-            return self.judge_tier(today, now_window_months)
+            return self.judge_tier(today, now_window_months, facts)
 
         if self.override.tier == Tier.LOWERED:
-            return TierJudgment(Tier.LOWERED, LoweredReason.HELD, f"담당자 보류: {self.override.set_by.name}")
+            return TierJudgment(Tier.LOWERED, LoweredReason.HELD, f"담당자 보류: {facts.setter_name}")
 
-        return TierJudgment(self.override.tier, None, f"담당자가 올림: {self.override.set_by.name}")
+        return TierJudgment(self.override.tier, None, f"담당자가 올림: {facts.setter_name}")
 
-    def judge_tier(self, today: date, now_window_months: int) -> TierJudgment:
+    def judge_tier(self, today: date, now_window_months: int, facts: TierFacts) -> TierJudgment:
         """오늘 기준 단계와 사유 문구 판정"""
         topic_type = self.analysis.topic_type if self.analysis else None
         open_date = self.analysis.expected_open_date if self.analysis else None
@@ -65,16 +72,16 @@ class Signal(Base):
         if topic_type == TopicType.OTHER and self.restore is None:
             return TierJudgment(Tier.LOWERED, LoweredReason.IRRELEVANT, "무관: 주제 유형이 기타")
 
-        if self.procurement is not None and self.procurement.status == ProcurementStatus.ALREADY_ORDERED:
-            notice_date = self.procurement.first_notice_date
+        if facts.procurement_status == ProcurementStatus.ALREADY_ORDERED:
+            notice_date = facts.first_notice_date
             reason = f"이미 발주됨: 공고 {notice_date}" if notice_date else "이미 발주됨"
             return TierJudgment(Tier.LOWERED, LoweredReason.ALREADY_ORDERED, reason)
 
         if topic_type == TopicType.OPERATING:
             return TierJudgment(Tier.LOWERED, LoweredReason.POST_OPENING, "사후 기사: 운영/이용")
 
-        if self.deal is not None:
-            return TierJudgment(Tier.WATCH, None, f"담당자 지정됨: {self.deal.owner.name}")
+        if facts.owner_name is not None:
+            return TierJudgment(Tier.WATCH, None, f"담당자 지정됨: {facts.owner_name}")
 
         if topic_type == TopicType.OPENING:
             return TierJudgment(Tier.WATCH, None, "개소 직후: 개소 알림 기사")
@@ -203,8 +210,6 @@ class SignalOverride(Base):
     signal_id: Mapped[UUID] = mapped_column(ForeignKey("signals.id"), primary_key=True)
     set_by_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     tier: Mapped[Tier] = mapped_column(enum_type(Tier, "tier"))
-
-    set_by: Mapped[User] = relationship(lazy="raise")
 
 
 class SignalClusterEdit(Base):

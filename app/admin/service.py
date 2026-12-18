@@ -52,13 +52,16 @@ from app.cases.models import SignalEval
 from app.core import clock
 from app.core.config import get_settings
 from app.core.schemas import ListData, PageOut, UserRefOut, total_pages
+from app.deals import repository as deals_repository
 from app.deals.enums import DealStage
+from app.deals.models import Deal
 from app.inquiries import repository as inquiries_repository
 from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.models import Inquiry
+from app.feed import repository as feed_repository
 from app.feed import utils as feed_utils
 from app.feed.enums import ClusterAction, EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
-from app.feed.models import Signal
+from app.feed.models import Signal, TierFacts
 
 
 async def list_inquiries(
@@ -146,10 +149,14 @@ async def aggregate_stats(session: AsyncSession, days: int) -> int:
     end = clock.kst_day_start(last_day + timedelta(days=1))
 
     signal_counts: dict[date, Counter[str]] = defaultdict(Counter)
-    for signal in await repository.list_signals_created(session, start, end):
+    signals = await repository.list_signals_created(session, start, end)
+    signal_ids = [signal.id for signal in signals]
+    facts = await feed_repository.list_tier_facts(session, signal_ids)
+    deals = {deal.signal_id: deal for deal in await deals_repository.list_deals_of_signals(session, signal_ids)}
+    for signal in signals:
         day = clock.kst_date(signal.created_at)
         signal_counts[day]["collected_count"] += 1
-        signal_counts[day][_TIER_COLUMNS[_first_judgment(signal, day)]] += 1
+        signal_counts[day][_TIER_COLUMNS[_first_judgment(signal, deals.get(signal.id), facts[signal.id], day)]] += 1
     for restored_at in await repository.list_restore_times(session, start, end):
         signal_counts[clock.kst_date(restored_at)]["restored_count"] += 1
     for asked_at in await repository.list_inquiry_times(session, start, end):
@@ -177,12 +184,14 @@ async def aggregate_stats(session: AsyncSession, days: int) -> int:
     return days
 
 
-def _first_judgment(signal: Signal, created_day: date) -> tuple[Tier, LoweredReason | None]:
+def _first_judgment(
+    signal: Signal, deal: Deal | None, facts: TierFacts, created_day: date
+) -> tuple[Tier, LoweredReason | None]:
     """올라온 당시에 가까운 판정, 맡은 건은 지정 직전 값"""
-    if signal.deal is not None and signal.deal.claimed_tier is not None:
-        return signal.deal.claimed_tier, signal.deal.claimed_lowered_reason
+    if deal is not None and deal.claimed_tier is not None:
+        return deal.claimed_tier, deal.claimed_lowered_reason
 
-    judgment = signal.judge_tier(created_day, get_settings().now_window_months)
+    judgment = signal.judge_tier(created_day, get_settings().now_window_months, facts)
     return judgment.tier, judgment.lowered_reason
 
 
