@@ -362,6 +362,19 @@ def _repository_operations(module: _Module) -> list[str]:
     return found
 
 
+def _out_assembly(module: _Module) -> list[str]:
+    """schemas 밖에서 응답 스키마를 키워드로 조립하는 호출"""
+    if module.package not in _DOMAINS or module.layer == "schemas":
+        return []
+
+    found = []
+    for node in ast.walk(module.tree):
+        is_schema = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id.endswith(("Out", "Data"))
+        if is_schema and node.keywords:
+            found.append(f"{module.name}:{node.lineno} 응답은 스키마의 of 나 model_validate 로 조립한다")
+    return found
+
+
 def _decorators(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[tuple[str, str]]:
     """데코레이터 이름과 mode 값을 위에서부터"""
     found = []
@@ -420,6 +433,7 @@ _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _context_calls,
     _repository_operations,
     _validators,
+    _out_assembly,
 ]
 
 _BAD_SAMPLES = [
@@ -481,6 +495,8 @@ _BAD_SAMPLES = [
     (_validators, "app/feed/schemas.py", "class XOut(CamelModel):\n    @computed_field\n    def total(self) -> int:\n        return 1\n"),
     (_validators, "app/feed/schemas.py", "class XOut(CamelModel):\n    @computed_field\n    @property\n    def total(self):\n        return 1\n"),
     (_validators, "app/feed/schemas.py", "class XRequest(CamelModel):\n    @computed_field\n    @property\n    def total(self) -> int:\n        return 1\n"),
+    (_out_assembly, "app/feed/service.py", "def f(signal: object) -> object:\n    return SignalOut(id=signal.id)\n"),
+    (_out_assembly, "app/feed/router.py", "def f(page: int) -> object:\n    return FeedData(items=[], page=page)\n"),
     (_test_names, "tests/app/feed/test_utils.py", "def test_tier_now() -> None:\n    pass\n"),
     (_test_names, "tests/nowhere/test_utils.py", "def test_단계_판정() -> None:\n    pass\n"),
 ]
