@@ -141,3 +141,8 @@ async def count_won_deals(session: AsyncSession, owner_id: UUID) -> int:
         .where(Deal.owner_id == owner_id, DealResult.inbody_won.is_(True))
     )
     return await session.scalar(statement) or 0
+
+
+async def list_deals_of_signals(session: AsyncSession, signal_ids: list[UUID]) -> list[Deal]:
+    """기사들에 잡힌 영업 건"""
+    return list(await session.scalars(select(Deal).where(Deal.signal_id.in_(signal_ids))))

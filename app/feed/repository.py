@@ -8,10 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from app.auth.models import User
-from app.bids.models import BidNotice
 from app.cases import utils as cases_utils
 from app.cases.models import SignalSimilarCase
-from app.cases.models import SignalChunk, SignalEval
+from app.cases.models import SignalChunk
 from app.core.exceptions import SignalNotFoundError
 from app.feed.enums import AnalysisStatus, ClusterAction, Tier
 from app.feed.models import (
@@ -51,18 +50,6 @@ async def get_analyzed_signal(session: AsyncSession, signal_id: UUID) -> Signal:
     return signal
 
 
-async def list_similar_cases(session: AsyncSession, signal_id: UUID) -> list[tuple[SignalEval, BidNotice | None]]:
-    """기사에 구해 둔 참고 사례와 공고를 순위대로"""
-    statement = (
-        select(SignalEval, BidNotice)
-        .join(SignalSimilarCase, SignalSimilarCase.signal_eval_id == SignalEval.id)
-        .outerjoin(BidNotice, BidNotice.bid_notice_no == SignalEval.bid_notice_no)
-        .where(SignalSimilarCase.signal_id == signal_id)
-        .order_by(SignalSimilarCase.rank)
-    )
-    return [(signal_eval, notice) for signal_eval, notice in await session.execute(statement)]
-
-
 async def list_analyzed_signals(session: AsyncSession, facility_type: str | None) -> list[Signal]:
     """분석이 끝난 기사와 판정용 관계 조회"""
     statement = _analyzed_signals()
@@ -76,23 +63,6 @@ async def list_marks(session: AsyncSession, user_id: UUID, signal_ids: list[UUID
     """한 사용자가 기사들에 남긴 표시"""
     statement = select(SignalMark).where(SignalMark.user_id == user_id, SignalMark.signal_id.in_(signal_ids))
     return list(await session.scalars(statement))
-
-
-async def list_chunks(session: AsyncSession, signal_ids: list[UUID]) -> list[SignalChunk]:
-    """기사들의 청크 문장"""
-    statement = select(SignalChunk).where(SignalChunk.signal_id.in_(signal_ids))
-    return list(await session.scalars(statement))
-
-
-async def list_price_ranges(session: AsyncSession, facility_types: list[str]) -> dict[str, tuple[int, int, int]]:
-    """시설 유형별 과거 공고 예산 최소 최대 건수"""
-    statement = (
-        select(SignalEval.facility_type, func.min(BidNotice.budget_krw), func.max(BidNotice.budget_krw), func.count())
-        .join(BidNotice, BidNotice.bid_notice_no == SignalEval.bid_notice_no)
-        .where(SignalEval.facility_type.in_(facility_types), BidNotice.budget_krw.is_not(None))
-        .group_by(SignalEval.facility_type)
-    )
-    return {facility_type: (low, high, count) for facility_type, low, high, count in await session.execute(statement)}
 
 
 async def get_signal(session: AsyncSession, signal_id: UUID) -> Signal:
