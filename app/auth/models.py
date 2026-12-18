@@ -35,6 +35,10 @@ class UserIdentity(Base):
     password_hash: Mapped[str | None] = mapped_column(String(255))
     email: Mapped[str | None] = mapped_column(String(255))
 
+    def change_password_hash(self, password_hash: str) -> None:
+        """비밀번호 해시 교체"""
+        self.password_hash = password_hash
+
 
 class RefreshToken(Base):
     """Refresh 토큰 해시 만료 폐기 교체"""
@@ -47,3 +51,9 @@ class RefreshToken(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     replaced_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("refresh_tokens.id"))
+
+    def revoke(self, revoked_at: datetime, replaced_by_id: UUID) -> None:
+        """폐기 시각과 교체한 토큰 기록"""
+        self.revoked_at = revoked_at
+        self.replaced_by_id = replaced_by_id
+

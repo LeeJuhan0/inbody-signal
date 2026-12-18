@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Any
 from uuid import UUID
 
 from pgvector.sqlalchemy import Vector
@@ -95,6 +96,42 @@ class Signal(Base):
             return TierJudgment(Tier.NOW, None, f"개소 예정 {open_date}({days_left}일 남음), 담당자 없음")
 
         return TierJudgment(Tier.WATCH, None, f"개소 예정까지 {now_window_months}개월 넘게 남음")
+
+    def attach_deal(self, deal: Deal) -> None:
+        """담당한 영업 건 연결"""
+        self.deal = deal
+
+    def resubmit(self, values: dict[str, Any], now: datetime) -> None:
+        """다시 받은 원문 값으로 덮고 분석 중으로"""
+        for name, value in values.items():
+            setattr(self, name, value)
+        self.analysis_status = AnalysisStatus.ANALYZING
+        self.updated_at = now
+
+    def correct_published_at(self, published_at: date | None, today: date) -> None:
+        """모델이 읽은 게재일이 미래가 아니면 반영"""
+        if published_at is not None and published_at <= today:
+            self.published_at = published_at
+
+    def finish_analysis(self) -> None:
+        """분석 완료로 기록"""
+        self.analysis_status = AnalysisStatus.DONE
+
+    def fail_analysis(self) -> None:
+        """분석 실패로 기록"""
+        self.analysis_status = AnalysisStatus.FAILED
+
+    def join_cluster(self, cluster_id: UUID) -> None:
+        """같은 사건의 묶음에 들어감"""
+        self.cluster_id = cluster_id
+
+    def set_restore(self, restore: SignalRestore) -> None:
+        """무관 되돌리기 기록 연결"""
+        self.restore = restore
+
+    def set_override(self, override: SignalOverride | None) -> None:
+        """담당자가 정한 단계를 연결하거나 지움"""
+        self.override = override
 
 
 class SignalAnalysis(Base):
@@ -204,6 +241,11 @@ class SignalEval(Base):
     label_source: Mapped[LabelSource] = mapped_column(
         enum_type(LabelSource, "label_source"), default=LabelSource.G2B_VERIFIED, server_default=LabelSource.G2B_VERIFIED
     )
+
+    def update_purchase(self, purchase_route: PurchaseRoute | None, bid_notice_no: str | None) -> None:
+        """영업 결과의 구매 경로와 공고 번호 반영"""
+        self.purchase_route = purchase_route
+        self.bid_notice_no = bid_notice_no
 
 
 class SignalSimilarCase(Base):
