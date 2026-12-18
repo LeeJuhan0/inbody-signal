@@ -2,7 +2,8 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, query } from "./api";
 import { BUDGET_STAGE, CHUNK, DEPARTMENT_SOURCE, FACILITY, LOWERED, OUTCOME, PROCUREMENT, TIER, ago, daysAgo, krw } from "./labels";
-import type { Comment, Page, SignalCard as Signal, SignalDetail } from "./types";
+import { withExtras } from "./assemble";
+import type { Comment, Page, SignalCard as Signal, SignalDetail, Similar } from "./types";
 import { Avatar, Dot, messageOf, useLoad } from "./ui";
 
 function Comments({ signalId }: { signalId: string }) {
@@ -62,7 +63,7 @@ function Comments({ signalId }: { signalId: string }) {
 }
 
 function SimilarCases({ signalId }: { signalId: string }) {
-  const { data, error } = useLoad(() => api<SignalDetail>("GET", `/signals/${signalId}`), [signalId]);
+  const { data, error } = useLoad(() => api<Similar>("GET", `/cases/similar${query({ signalId })}`), [signalId]);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <p className="sub">불러오는 중입니다</p>;
   if (data.similarCases.length === 0) return <p className="sub">비슷한 과거 사례가 없습니다</p>;
@@ -310,7 +311,10 @@ export function ClusterCard({
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const shownId = ids[index] ?? signal.id;
-  const other = useLoad(() => (shownId === signal.id ? Promise.resolve(null) : api<SignalDetail>("GET", `/signals/${shownId}`)), [shownId]);
+  const other = useLoad(
+    async () => (shownId === signal.id ? null : (await withExtras([await api<SignalDetail>("GET", `/signals/${shownId}`)]))[0]),
+    [shownId],
+  );
   const shown = shownId === signal.id ? signal : (other.data ?? signal);
 
   const act = async (path: string, body?: unknown) => {

@@ -28,7 +28,7 @@ export type SimilarCase = {
   leadDays: number | null;
   budgetKrw: number | null;
 };
-export type SignalCard = {
+export type SignalCore = {
   id: string;
   title: string;
   publisher: string | null;
@@ -44,23 +44,24 @@ export type SignalCard = {
   budgetStage: number | null;
   budgetAmountKrw: number | null;
   daysUntilOpen: number | null;
+  organizationId: string | null;
+  articleDepartment: { name: string; evidence: string | null } | null;
+  articleUrl: string;
+  overridden: boolean;
+  duplicates: { signalId: string; title: string; publisher: string | null; publishedAt: string }[];
+};
+export type SignalCard = SignalCore & {
   chunks: Chunks;
   procurement: Procurement;
   department: Department;
   priceRange: { minKrw: number; maxKrw: number; caseCount: number } | null;
   owner: UserRef | null;
   commentCount: number;
-  articleUrl: string;
-  overridden: boolean;
-  duplicates: { signalId: string; title: string; publisher: string | null; publishedAt: string }[];
 };
-export type SignalDetail = SignalCard & {
-  evidenceSentence: string | null;
-  keywords: string[];
-  watchPoints: { type: string; slot: string | null; message: string }[];
-  similarCases: SimilarCase[];
-};
-export type Feed = { items: SignalCard[]; page: Page; counts: Record<Tier, number> };
+export type SignalDetail = SignalCore & { evidenceSentence: string | null; keywords: string[] };
+export type WatchPoint = { type: string; slot: string | null; message: string };
+export type Similar = { similarCases: SimilarCase[]; watchPoints: WatchPoint[] };
+export type Feed<T = SignalCard> = { items: T[]; page: Page; counts: Record<Tier, number> };
 export type Comment = { commentId: string; author: UserRef; content: string; createdAt: string; mine: boolean };
 export type Analysis = {
   signalId: string;
