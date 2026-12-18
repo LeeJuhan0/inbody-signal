@@ -1,5 +1,7 @@
+import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import get_settings
 from app.core.exceptions import DomainError
 from app.main import create_app
 
@@ -77,3 +79,14 @@ def test_없는_경로는_같은_실패_형식의_404로_응답한다():
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "NOT_FOUND"
     assert response.json()["traceId"] == response.headers["X-Trace-Id"]
+
+
+def test_스웨거는_설정으로_켜지_않으면_열리지_않는다(monkeypatch: pytest.MonkeyPatch):
+    closed = TestClient(create_app())
+    monkeypatch.setenv("DOCS_ENABLED", "true")
+    get_settings.cache_clear()
+    opened = TestClient(create_app())
+    get_settings.cache_clear()
+
+    assert [closed.get(path).status_code for path in ("/docs", "/redoc", "/openapi.json")] == [404, 404, 404]
+    assert [opened.get(path).status_code for path in ("/docs", "/openapi.json")] == [200, 200]
