@@ -6,10 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import repository as auth_repository
 from app.comments import repository
 from app.comments.models import Comment
-from app.comments.schemas import CommentOut, CommentRequest
+from app.comments.schemas import CommentCountOut, CommentOut, CommentRequest
 from app.core import clock
 from app.core.exceptions import ForbiddenError, RateLimitedError
-from app.core.schemas import ListData, PageOut, UserRefOut, total_pages
+from app.core.schemas import ItemsData, ListData, PageOut, UserRefOut, total_pages
 
 _COMMENTS_PER_MINUTE = 20
 
@@ -22,6 +22,14 @@ async def list_comments(session: AsyncSession, user_id: UUID, signal_id: UUID, p
     return ListData(
         items=[_comment_out(comment, comment.author.name, user_id) for comment in comments],
         page=PageOut(page=page, size=size, total_items=total_items, total_pages=total_pages(total_items, size)),
+    )
+
+
+async def list_comment_counts(session: AsyncSession, signal_ids: list[UUID]) -> ItemsData[CommentCountOut]:
+    """기사별 댓글 수, 없으면 0"""
+    counts = await repository.count_comments(session, signal_ids)
+    return ItemsData(
+        items=[CommentCountOut(signal_id=signal_id, count=counts.get(signal_id, 0)) for signal_id in signal_ids]
     )
 
 
