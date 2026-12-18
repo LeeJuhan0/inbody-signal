@@ -106,7 +106,6 @@ async def change_password_hash(session: AsyncSession, identity: UserIdentity, pa
     return None
 
 
-async def list_user_names(session: AsyncSession, user_ids: list[UUID]) -> dict[UUID, str]:
-    """사용자 id별 이름"""
-    statement = select(User.id, User.name).where(User.id.in_(user_ids))
-    return {user_id: name for user_id, name in await session.execute(statement)}
+async def list_users(session: AsyncSession, user_ids: list[UUID]) -> list[User]:
+    """id 목록으로 사용자 조회"""
+    return list(await session.scalars(select(User).where(User.id.in_(user_ids))))

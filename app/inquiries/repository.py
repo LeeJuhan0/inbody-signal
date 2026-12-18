@@ -4,7 +4,6 @@ from uuid import UUID
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.models import User
 from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.exceptions import InquiryNotFoundError
 from app.inquiries.models import Inquiry
@@ -36,12 +35,11 @@ async def list_inquiries(
     inquiry_type: InquiryType | None,
     offset: int,
     limit: int,
-) -> list[tuple[Inquiry, str]]:
-    """조건에 맞는 문의와 문의자 이름을 최신순으로 한 페이지"""
-    statement = select(Inquiry, User.name).join(User, User.id == Inquiry.author_id)
-    statement = _with_filters(statement, inquiry_status, inquiry_type)
+) -> list[Inquiry]:
+    """조건에 맞는 문의를 최신순으로 한 페이지"""
+    statement = _with_filters(select(Inquiry), inquiry_status, inquiry_type)
     statement = statement.order_by(Inquiry.created_at.desc(), Inquiry.id.desc()).offset(offset).limit(limit)
-    return [(inquiry, name) for inquiry, name in await session.execute(statement)]
+    return list(await session.scalars(statement))
 
 
 async def count_inquiries(session: AsyncSession, inquiry_status: InquiryStatus | None, inquiry_type: InquiryType | None) -> int:

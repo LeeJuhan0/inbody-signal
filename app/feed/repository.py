@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import Select, column, delete, func, select, table, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased, joinedload
+from sqlalchemy.orm import aliased, contains_eager, joinedload
 
 from app.auth.models import User
 from app.bids.models import SignalProcurement
@@ -149,15 +149,21 @@ async def get_signal_by_url(session: AsyncSession, article_url: str) -> Signal |
     return (await session.scalars(select(Signal).where(Signal.article_url == article_url))).one_or_none()
 
 
-async def list_known_urls(session: AsyncSession, urls: list[str]) -> set[str]:
-    """주어진 주소 가운데 이미 저장된 기사 주소"""
-    return set(await session.scalars(select(Signal.article_url).where(Signal.article_url.in_(urls))))
+async def list_signals(session: AsyncSession, signal_ids: list[UUID]) -> list[Signal]:
+    """id 목록으로 기사와 분석 값 조회"""
+    statement = select(Signal).where(Signal.id.in_(signal_ids)).options(joinedload(Signal.analysis))
+    return list(await session.scalars(statement))
 
 
-async def insert_signal(session: AsyncSession, values: dict[str, Any]) -> UUID | None:
+async def list_signals_by_urls(session: AsyncSession, urls: list[str]) -> list[Signal]:
+    """주어진 주소로 이미 저장된 기사"""
+    return list(await session.scalars(select(Signal).where(Signal.article_url.in_(urls))))
+
+
+async def insert_signal(session: AsyncSession, values: dict[str, Any]) -> Signal | None:
     """새 기사 저장, 주소가 이미 있으면 None"""
     statement = insert(Signal).values(**values).on_conflict_do_nothing(index_elements=["article_url"])
-    return await session.scalar(statement.returning(Signal.id))
+    return await session.scalar(statement.returning(Signal))
 
 
 async def lock_signal(session: AsyncSession, signal_id: UUID) -> Signal:
@@ -180,17 +186,13 @@ async def save_analysis(session: AsyncSession, signal_id: UUID, values: dict[str
     return None
 
 
-async def list_match_inputs(
-    session: AsyncSession, signal_id: UUID | None
-) -> list[tuple[UUID, str | None, str | None, str, date]]:
-    """조달 대조에 쓰는 기사 id 기관 시설 유형 제목 발행일"""
-    statement = select(
-        Signal.id, SignalAnalysis.org_name, SignalAnalysis.facility_type, Signal.title, Signal.published_at
-    ).join(SignalAnalysis, SignalAnalysis.signal_id == Signal.id)
+async def list_signals_with_analysis(session: AsyncSession, signal_id: UUID | None) -> list[Signal]:
+    """분석 값이 있는 기사 한 건이나 전체를 id 순으로"""
+    statement = select(Signal).join(Signal.analysis).options(contains_eager(Signal.analysis))
 
     if signal_id is not None:
         statement = statement.where(Signal.id == signal_id)
-    return [tuple(row) for row in await session.execute(statement.order_by(Signal.id))]
+    return list(await session.scalars(statement.order_by(Signal.id)))
 
 
 async def count_submissions_since(session: AsyncSession, user_id: UUID, since: datetime) -> int:
@@ -201,10 +203,10 @@ async def count_submissions_since(session: AsyncSession, user_id: UUID, since: d
 
 async def list_duplicate_candidates(
     session: AsyncSession, signal_id: UUID, published_from: date, published_to: date
-) -> dict[UUID, list[list[float]]]:
-    """발행일이 가까운 분석 끝난 다른 기사의 청크 임베딩"""
+) -> list[SignalChunk]:
+    """발행일이 가까운 분석 끝난 다른 기사의 임베딩 있는 청크"""
     statement = (
-        select(SignalChunk.signal_id, SignalChunk.embedding)
+        select(SignalChunk)
         .join(Signal, Signal.id == SignalChunk.signal_id)
         .where(
             Signal.id != signal_id,
@@ -214,10 +216,7 @@ async def list_duplicate_candidates(
             SignalChunk.slot.in_(cases_utils.CHUNK_SLOTS),
         )
     )
-    embeddings: dict[UUID, list[list[float]]] = {}
-    for other_id, embedding in await session.execute(statement):
-        embeddings.setdefault(other_id, []).append(list(embedding))
-    return embeddings
+    return list(await session.scalars(statement))
 
 
 async def list_cluster_members(session: AsyncSession, cluster_ids: list[UUID]) -> list[Signal]:
