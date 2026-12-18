@@ -24,8 +24,18 @@ AWS_PROFILE=inbody-admin infra/aws/up.sh
 | `infra/deploy/crontab` | 뉴스 수집과 적재 30분, 통계 1시간, 평가 새벽 3시, 입찰공고 새벽 4시, 백업 새벽 4시 30분 |
 | `infra/nginx/default.conf` | TLS, 화면, `/api` 프록시, 요청 제한 |
 
+## 도메인과 인증서
+
+도메인의 A 레코드를 서버 IP 로 건 뒤 SSM 에 두 값을 넣고 다시 배포한다. 배포가 Let's Encrypt 인증서를 받고(약관 동의 포함), 매주 갱신을 확인한다.
+
+```bash
+aws ssm put-parameter --overwrite --type SecureString --name /inbody-signal/prod/DOMAINS --value "inbodysignal.kro.kr admin.inbodysignal.kro.kr"
+aws ssm put-parameter --overwrite --type SecureString --name /inbody-signal/prod/ALLOWED_ORIGINS --value "https://inbodysignal.kro.kr,https://admin.inbodysignal.kro.kr"
+```
+
+`admin.` 으로 시작하는 주소의 첫 화면은 관리자 화면으로 보낸다. 관리자 권한은 로그인한 계정의 역할로만 정해진다.
+
 ## 초안
 
-- 도메인이 없어 자체 서명 인증서를 쓴다. 브라우저 경고가 뜬다.
-- 80, 443 을 전체에 연다(`allowed_cidrs`). 회원가입이 열려 있으니 시연이 끝나면 대역을 좁힌다.
+- 80, 443 을 전체에 연다. 회원가입이 열려 있으니 시연이 끝나면 대역을 좁힌다.
 - Prometheus, Grafana 는 메모리 1GB 에 올리지 않았다.

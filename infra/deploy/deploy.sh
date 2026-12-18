@@ -7,7 +7,7 @@ SOURCE="docker run --rm $IMAGE:api-$TAG cat infra/deploy"
 PARAMS=/inbody-signal/prod
 export AWS_DEFAULT_REGION=ap-northeast-2
 
-install -d -m 700 /opt/signal /opt/signal/certs
+install -d -m 700 /opt/signal /opt/signal/certs /opt/signal/acme
 cd /opt/signal
 $SOURCE/docker-compose.yml > docker-compose.yml
 
@@ -42,4 +42,6 @@ fi
 docker compose run --rm -T api alembic upgrade head
 docker compose up -d --remove-orphans
 $SOURCE/crontab > /etc/cron.d/signal
+$SOURCE/cert.sh > cert.sh
+bash cert.sh < /dev/null || echo "인증서 발급 실패: 기존 인증서로 계속 뜬다"
 docker image prune -af > /dev/null
