@@ -3,7 +3,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import BigInteger, ForeignKey, Index, String, Text, Uuid
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -164,6 +164,26 @@ class SignalAnalysisHistory(Base):
     budget_amount_krw: Mapped[int | None] = mapped_column(BigInteger)
     dept_name: Mapped[str | None] = mapped_column(String(100))
     dept_evidence: Mapped[str | None] = mapped_column(Text)
+
+
+class SignalIngest(Base):
+    """기사 한 건의 적재 시도 횟수와 마지막 결과"""
+
+    __tablename__ = "signal_ingests"
+    __table_args__ = (Index("ix_signal_ingests_finished_at", "finished_at"),)
+
+    signal_id: Mapped[UUID] = mapped_column(ForeignKey("signals.id"), primary_key=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    error_reason: Mapped[str | None] = mapped_column(String(200))
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    def record(self, latency_ms: int | None, error_reason: str | None, now: datetime) -> None:
+        """시도 횟수를 올리고 마지막 결과를 덮어씀"""
+        self.attempt_count = (self.attempt_count or 0) + 1
+        self.latency_ms = latency_ms
+        self.error_reason = error_reason
+        self.finished_at = now
 
 
 class SignalRestore(Base):
