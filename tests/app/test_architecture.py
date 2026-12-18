@@ -39,6 +39,7 @@ _SESSION_IO = {"execute", "scalars", "scalar", "get", "flush", "delete", "refres
 _CLOCK_CALLS = {"now", "utcnow", "today"}
 _SCHEMA_SUFFIXES = ("Request", "Out", "Data")
 _HANGUL = re.compile(r"[가-힣]")
+_READ_PREFIXES = ("get_", "list_", "find_", "count_", "sum_")
 
 
 @dataclass(frozen=True)
@@ -320,6 +321,31 @@ def _state_changes(module: _Module) -> list[str]:
     return found
 
 
+def _aggregates(module: _Module) -> list[str]:
+    """하위가 아닌 엔티티로 향하는 관계와 core 의 업무 엔티티"""
+    found = []
+    for node in ast.walk(module.tree):
+        is_relationship = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "relationship"
+        if is_relationship and not any(keyword.arg == "cascade" for keyword in node.keywords):
+            found.append(f"{module.name}:{node.lineno} relationship 은 cascade 를 건 하위 엔티티에만 둔다")
+    for node in _classes(module):
+        if module.package == "core" and _base_names(node) & {"Base", "StrEnum"}:
+            found.append(f"{module.name}:{node.lineno} core 에는 엔티티와 업무 enum 을 두지 않는다")
+    return found
+
+
+def _context_calls(module: _Module) -> list[str]:
+    """다른 도메인 repository 의 조회가 아닌 함수 호출"""
+    found = []
+    for node in ast.walk(module.tree):
+        if not (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)):
+            continue
+
+        if node.value.id.endswith("_repository") and not node.attr.startswith(_READ_PREFIXES):
+            found.append(f"{module.name}:{node.lineno} 다른 도메인의 쓰기는 그 도메인의 service 로 한다")
+    return found
+
+
 _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _layer_direction,
     _domain_direction,
@@ -331,6 +357,8 @@ _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _docstrings,
     _type_hints,
     _state_changes,
+    _aggregates,
+    _context_calls,
 ]
 
 _BAD_SAMPLES = [
@@ -376,6 +404,10 @@ _BAD_SAMPLES = [
     (_state_changes, "app/deals/repository.py", "def f(deal: object) -> None:\n    deal.version += 1\n"),
     (_state_changes, "app/deals/service.py", "def f(deal: object) -> None:\n    setattr(deal, 'stage', 1)\n"),
     (_state_changes, "app/deals/models.py", "class Deal(Base):\n    def f(self, other: object) -> None:\n        other.stage = 1\n"),
+    (_aggregates, "app/deals/models.py", "class Deal(Base):\n    owner: Mapped[User] = relationship(lazy='raise')\n"),
+    (_aggregates, "app/core/models.py", "class Signal(Base):\n    __tablename__ = 'signals'\n"),
+    (_aggregates, "app/core/enums.py", "class Tier(StrEnum):\n    NOW = 'now'\n"),
+    (_context_calls, "app/deals/service.py", "async def f() -> None:\n    await cases_repository.save_signal_eval(1)\n"),
     (_test_names, "tests/app/feed/test_utils.py", "def test_tier_now() -> None:\n    pass\n"),
     (_test_names, "tests/nowhere/test_utils.py", "def test_단계_판정() -> None:\n    pass\n"),
 ]

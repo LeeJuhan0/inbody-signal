@@ -2,13 +2,10 @@ from datetime import date
 
 import pytest
 
-from app.auth.models import User
 from app.bids.enums import ProcurementStatus
-from app.bids.models import SignalProcurement
-from app.deals.models import Deal
 from app.feed import utils
 from app.feed.enums import LoweredReason, Tier, TopicType
-from app.feed.models import Signal, SignalAnalysis, SignalRestore, TierJudgment
+from app.feed.models import Signal, SignalAnalysis, SignalRestore, TierFacts, TierJudgment
 
 _TODAY = date(2026, 7, 6)
 _PUBLISHED = date(2026, 7, 5)
@@ -20,21 +17,20 @@ def _signal(
     procurement_status: ProcurementStatus = ProcurementStatus.NOT_FOUND,
     is_claimed: bool = False,
     is_restored: bool = False,
-) -> Signal:
-    """판정에 쓰는 관계만 채운 기사"""
-    return Signal(
+) -> tuple[Signal, TierFacts]:
+    """판정에 쓰는 하위 값만 채운 기사와 다른 애그리거트의 값"""
+    signal = Signal(
         title="치유의 숲 조성",
         published_at=_PUBLISHED,
         analysis=SignalAnalysis(topic_type=topic_type, expected_open_date=open_date),
-        procurement=SignalProcurement(status=procurement_status, first_notice_date=date(2026, 5, 2)),
-        deal=Deal(owner=User(name="홍길동")) if is_claimed else None,
         restore=SignalRestore() if is_restored else None,
     )
+    return signal, TierFacts(procurement_status, date(2026, 5, 2), "홍길동" if is_claimed else None)
 
 
-def _judge(signal: Signal) -> TierJudgment:
+def _judge(case: tuple[Signal, TierFacts]) -> TierJudgment:
     """기준일과 6개월 기준값으로 판정"""
-    return signal.judge_tier(_TODAY, 6)
+    return case[0].judge_tier(_TODAY, 6, case[1])
 
 
 def test_주제가_기타면_무관으로_내려간다():
@@ -121,10 +117,10 @@ def test_기사에_시기가_없으면_지켜보기다():
 
 
 def test_기준값을_바꾸면_지금_연락의_범위가_바뀐다():
-    signal = _signal(open_date=date(2026, 10, 30))
+    signal, facts = _signal(open_date=date(2026, 10, 30))
 
-    assert signal.judge_tier(_TODAY, 6).tier == Tier.NOW
-    assert signal.judge_tier(_TODAY, 3).tier == Tier.WATCH
+    assert signal.judge_tier(_TODAY, 6, facts).tier == Tier.NOW
+    assert signal.judge_tier(_TODAY, 3, facts).tier == Tier.WATCH
 
 
 @pytest.mark.parametrize(
@@ -136,7 +132,7 @@ def test_기준값을_바꾸면_지금_연락의_범위가_바뀐다():
         (_signal(topic_type=TopicType.OPERATING, is_claimed=True), LoweredReason.POST_OPENING),
     ],
 )
-def test_여러_조건이_맞으면_위에_있는_규칙이_이긴다(signal: Signal, reason: LoweredReason):
+def test_여러_조건이_맞으면_위에_있는_규칙이_이긴다(signal: tuple[Signal, TierFacts], reason: LoweredReason):
     judgment = _judge(signal)
 
     assert judgment.lowered_reason == reason
@@ -150,7 +146,7 @@ def test_담당자가_있으면_개소_알림이나_지난_개소일보다_담�
 
 
 def test_분석이_없는_기사는_시기_없음으로_지켜보기다():
-    judgment = Signal(title="분석 전", published_at=_PUBLISHED).judge_tier(_TODAY, 6)
+    judgment = Signal(title="분석 전", published_at=_PUBLISHED).judge_tier(_TODAY, 6, TierFacts())
 
     assert judgment == TierJudgment(Tier.WATCH, None, "기사에 시기 없음")
 
