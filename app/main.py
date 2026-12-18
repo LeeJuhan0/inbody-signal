@@ -8,6 +8,7 @@ from app.auth import router as auth_router
 from app.cases import router as cases_router
 from app.comments import router as comments_router
 from app.core import handlers, ids
+from app.core.config import get_settings
 from app.core.schemas import CamelModel
 from app.deals import router as deals_router
 from app.inquiries import router as inquiries_router
@@ -35,7 +36,13 @@ def _trace_id_of(request: Request) -> str:
 
 def create_app() -> FastAPI:
     """앱 조립 미들웨어 예외 핸들러"""
-    app = FastAPI(title="InBody Signal")
+    is_docs_enabled = get_settings().docs_enabled
+    app = FastAPI(
+        title="InBody Signal",
+        docs_url="/docs" if is_docs_enabled else None,
+        redoc_url="/redoc" if is_docs_enabled else None,
+        openapi_url="/openapi.json" if is_docs_enabled else None,
+    )
     handlers.register(app)
     app.include_router(auth_router.router)
     app.include_router(signals_router.router)

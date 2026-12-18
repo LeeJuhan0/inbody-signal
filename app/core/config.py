@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     jwt_public_key: str
     jwt_key_id: str
     allowed_origins: str
+    docs_enabled: bool = False
     now_window_months: int = 6
     stale_days: int = 30
     minutes_per_article: int = 10
