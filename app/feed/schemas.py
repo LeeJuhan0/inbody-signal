@@ -1,8 +1,8 @@
 from datetime import date
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from app.core.schemas import CamelModel, CamelValue, ListData
 from app.feed.enums import AnalysisStatus, LoweredReason, Tier, TopicType
@@ -152,3 +152,40 @@ class AnalysisOut(CamelModel):
     status: AnalysisStatus
     signal: SignalDetailOut | None
     error: AnalysisErrorOut | None
+
+
+class CollectRequest(CamelModel):
+    """수집한 기사 주소 하나"""
+
+    url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000, pattern=r"^https?://\S+$")]
+
+
+class NewUrlsData(CamelModel):
+    """아직 저장하지 않은 기사 주소 묶음"""
+
+    urls: Annotated[list[str], Field(max_length=600)]
+
+
+class CollectedOut(CamelModel):
+    """접수한 수집 기사, 접수하지 않았으면 signalId 가 null"""
+
+    signal_id: UUID | None
+    title: str | None = None
+    body: str | None = None
+    published_at: date | None = None
+    published_at_known: bool = False
+
+
+class CollectedAnalysisRequest(CamelModel):
+    """적재 람다가 낸 모델 출력과 청크 임베딩"""
+
+    raw: dict[str, Any]
+    vectors: Annotated[list[Annotated[list[float], Field(min_length=1024, max_length=1024)]], Field(max_length=5)]
+    published_at_known: bool
+    latency_ms: Annotated[int, Field(ge=0)]
+
+
+class CollectedFailureRequest(CamelModel):
+    """적재 람다가 알리는 분석 실패 사유"""
+
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
