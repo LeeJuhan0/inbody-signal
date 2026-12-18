@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from app.cases import utils as cases_utils
-from app.signals.enums import AnalysisStatus, Tier, TopicType
+from app.feed.enums import AnalysisStatus, Tier, TopicType
 
 
 def add_months(day: date, months: int) -> date:

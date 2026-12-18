@@ -13,9 +13,9 @@ from app.deals.enums import DealStage
 from app.deals.models import Deal, DealResult, DealStageHistory
 from app.inquiries.enums import InquiryStatus
 from app.inquiries.models import Inquiry
-from app.signals.enums import AnalysisStatus
-from app.signals.enums import ClusterAction
-from app.signals.models import Signal, SignalAnalysis, SignalClusterEdit, SignalIngest, SignalRestore
+from app.feed.enums import AnalysisStatus
+from app.feed.enums import ClusterAction
+from app.feed.models import Signal, SignalAnalysis, SignalClusterEdit, SignalIngest, SignalRestore
 
 type DealFact = tuple[Deal, str, Signal, SignalAnalysis | None, date | None, DealResult | None]
 

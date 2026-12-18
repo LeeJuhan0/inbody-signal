@@ -21,3 +21,10 @@ class CommentOut(CamelModel):
     content: str
     created_at: datetime
     mine: bool
+
+
+class CommentCountOut(CamelModel):
+    """기사 한 건의 댓글 수"""
+
+    signal_id: UUID
+    count: int

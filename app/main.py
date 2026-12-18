@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse
 
 from app.admin import router as admin_router
 from app.auth import router as auth_router
+from app.bids import router as bids_router
 from app.cases import router as cases_router
 from app.comments import router as comments_router
 from app.core import handlers, ids
@@ -16,7 +17,8 @@ from app.core.exceptions import NotFoundError
 from app.core.schemas import CamelModel
 from app.deals import router as deals_router
 from app.inquiries import router as inquiries_router
-from app.signals import router as signals_router
+from app.organizations import router as organizations_router
+from app.feed import router as feed_router
 
 _TRACE_HEADER = "X-Trace-Id"
 _TRACE_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
@@ -43,9 +45,11 @@ def create_app() -> FastAPI:
     app = FastAPI(title="InBody Signal", docs_url=None, redoc_url=None, openapi_url=None)
     handlers.register(app)
     app.include_router(auth_router.router)
-    app.include_router(signals_router.router)
+    app.include_router(feed_router.router)
     app.include_router(comments_router.router)
     app.include_router(cases_router.router)
+    app.include_router(bids_router.router)
+    app.include_router(organizations_router.router)
     app.include_router(deals_router.router)
     app.include_router(inquiries_router.router)
     app.include_router(admin_router.router)

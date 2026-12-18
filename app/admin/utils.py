@@ -1,7 +1,7 @@
 from app.admin.enums import RuleErrorType
 from app.admin.models import EvalFact, RuleError
 from app.bids.enums import ProcurementStatus
-from app.signals.enums import EvalLabel, LoweredReason, Tier
+from app.feed.enums import EvalLabel, LoweredReason, Tier
 
 LOW_SAMPLE_SIZE = 30
 _FOUND_STATUSES = (ProcurementStatus.ALREADY_ORDERED, ProcurementStatus.NOTICE_POSTED)

@@ -71,3 +71,15 @@ async def replace_matches(
     await session.execute(statement.on_conflict_do_update(index_elements=["signal_id"], set_=values))
     await session.flush()
     return None
+
+
+async def list_procurements(
+    session: AsyncSession, signal_ids: list[UUID]
+) -> list[tuple[SignalProcurement, BidNotice | None]]:
+    """기사들의 조달 대조 요약과 첫 공고"""
+    statement = (
+        select(SignalProcurement, BidNotice)
+        .outerjoin(BidNotice, BidNotice.bid_notice_no == SignalProcurement.first_bid_notice_no)
+        .where(SignalProcurement.signal_id.in_(signal_ids))
+    )
+    return [(procurement, notice) for procurement, notice in await session.execute(statement)]

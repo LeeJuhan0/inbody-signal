@@ -6,8 +6,8 @@ from fastapi.testclient import TestClient
 
 from app.bids.models import BidNotice
 from app.core import ids
-from app.signals.enums import AnalysisStatus, EvalLabel, NegReason, TopicType
-from app.signals.models import Signal
+from app.feed.enums import AnalysisStatus, EvalLabel, NegReason, TopicType
+from app.feed.models import Signal
 from app.cases.models import SignalSimilarCase
 from app.cases.models import SignalChunk, SignalEval
 from tests import database
@@ -58,7 +58,7 @@ def _link(signal_id: UUID, case_ids: list[UUID]) -> None:
         )
 
 
-def test_펼친_카드는_카드_필드에_근거와_참고_사례를_더한다(
+def test_펼친_카드는_근거를_주고_참고_사례는_사례_조회가_준다(
     client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
 ):
     signal_id = make_signal(chunks={"need": "치유센터를 갖춘다.", "timeline": "8월 준공", "summary": "요약"})
@@ -66,12 +66,13 @@ def test_펼친_카드는_카드_필드에_근거와_참고_사례를_더한다(
     post_opening = _make_case("평창 치유의 숲 개장", EvalLabel.NEGATIVE, NegReason.POST_OPENING)
     _link(signal_id, [ordered, post_opening])
 
-    response = client.get(f"/api/signals/{signal_id}", headers=auth_headers)
+    detail = client.get(f"/api/signals/{signal_id}", headers=auth_headers)
+    response = client.get("/api/cases/similar", params={"signalId": str(signal_id)}, headers=auth_headers)
 
     data = response.json()["data"]
-    assert response.status_code == 200
-    assert (data["id"], data["tier"], data["chunks"]["need"]) == (str(signal_id), "now", "치유센터를 갖춘다.")
-    assert data["keywords"] == []
+    assert (detail.status_code, response.status_code) == (200, 200)
+    assert (detail.json()["data"]["id"], detail.json()["data"]["tier"]) == (str(signal_id), "now")
+    assert (detail.json()["data"]["keywords"], detail.json()["data"]["evidenceSentence"]) == ([], None)
     assert data["similarCases"] == [
         {
             "caseId": str(ordered),
@@ -108,7 +109,7 @@ def test_가장_비슷한_사례가_음성이면_그_사례를_알린다(
     signal_id = make_signal(chunks=chunks)
     _link(signal_id, [_make_case("평창 치유의 숲 개장", EvalLabel.NEGATIVE, NegReason.POST_OPENING), _make_case("옥화")])
 
-    data = client.get(f"/api/signals/{signal_id}", headers=auth_headers).json()["data"]
+    data = client.get("/api/cases/similar", params={"signalId": str(signal_id)}, headers=auth_headers).json()["data"]
 
     assert data["watchPoints"] == [
         {
@@ -119,17 +120,17 @@ def test_가장_비슷한_사례가_음성이면_그_사례를_알린다(
     ]
 
 
-def test_무관_판정이면_주제_유형을_알리고_무관_사례도_참고_사례에_나온다(
+def test_무관_사례도_참고_사례에_나오고_음성_이웃으로_알리지_않는다(
     client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
 ):
     signal_id = make_signal(topic_type=TopicType.OTHER)
     _link(signal_id, [_make_case("숲 해설 행사", EvalLabel.IRRELEVANT)])
 
-    data = client.get(f"/api/signals/{signal_id}", headers=auth_headers).json()["data"]
+    data = client.get("/api/cases/similar", params={"signalId": str(signal_id)}, headers=auth_headers).json()["data"]
 
     assert data["similarCases"][0]["outcome"] == "irrelevant"
-    assert data["watchPoints"][-1] == {"type": "irrelevant", "slot": None, "message": "주제 유형이 기타입니다."}
     assert [point["type"] for point in data["watchPoints"]].count("negativeNeighbor") == 0
+    assert client.get(f"/api/signals/{signal_id}", headers=auth_headers).json()["data"]["loweredReason"] == "irrelevant"
 
 
 def test_없거나_분석_중인_기사의_상세는_404다(

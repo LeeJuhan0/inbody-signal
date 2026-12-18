@@ -20,8 +20,8 @@ from app.core.config import get_settings
 from app.deals.models import Deal
 from app.inquiries.models import Inquiry
 from app.main import create_app
-from app.signals.enums import AnalysisStatus, TopicType
-from app.signals.models import Signal, SignalAnalysis, SignalMark
+from app.feed.enums import AnalysisStatus, TopicType
+from app.feed.models import Signal, SignalAnalysis, SignalMark
 from app.cases.models import SignalChunk
 from app.comments.models import Comment
 from tests import database

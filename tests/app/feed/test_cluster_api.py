@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from app.core import ids
 from sqlalchemy import select
 
-from app.signals.enums import ClusterAction, TopicType
-from app.signals.models import SignalClusterEdit
+from app.feed.enums import ClusterAction, TopicType
+from app.feed.models import SignalClusterEdit
 from tests import database
 
 _FEED = "/api/signals"

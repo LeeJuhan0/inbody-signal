@@ -2,7 +2,8 @@ import { useState } from "react";
 import { api, query } from "../api";
 import { FACILITY, TIER } from "../labels";
 import { ClusterCard } from "../SignalCard";
-import type { Feed as FeedData, Tier } from "../types";
+import { withExtras } from "../assemble";
+import type { Feed as FeedData, SignalCore, Tier } from "../types";
 import { LoadState, Pager, useLoad } from "../ui";
 
 export function Feed() {
@@ -10,7 +11,10 @@ export function Feed() {
   const [facilityType, setFacilityType] = useState("");
   const [page, setPage] = useState(1);
   const [mergeSource, setMergeSource] = useState<string | null>(null);
-  const { data, error, loading, reload } = useLoad(() => api<FeedData>("GET", `/signals${query({ tier, facilityType, page, size: 10 })}`), [tier, facilityType, page]);
+  const { data, error, loading, reload } = useLoad(async (): Promise<FeedData> => {
+    const feed = await api<FeedData<SignalCore>>("GET", `/signals${query({ tier, facilityType, page, size: 10 })}`);
+    return { ...feed, items: await withExtras(feed.items) };
+  }, [tier, facilityType, page]);
 
   return (
     <>

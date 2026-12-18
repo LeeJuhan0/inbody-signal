@@ -8,7 +8,7 @@ from app.cases import repository as cases_repository
 from app.cases.models import SignalEval
 from app.core import clock
 from app.core.config import get_settings
-from app.core.schemas import ListData, PageOut, UserRefOut, total_pages
+from app.core.schemas import ItemsData, ListData, PageOut, UserRefOut, total_pages
 from app.deals import repository, utils
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.exceptions import (
@@ -17,6 +17,7 @@ from app.deals.exceptions import (
 )
 from app.deals.models import Deal, DealResult
 from app.deals.schemas import (
+    SignalOwnerOut,
     ClaimOut,
     ContactOut,
     DealOut,
@@ -30,14 +31,14 @@ from app.deals.schemas import (
     ResultRecordedOut,
     ResultRequest,
 )
-from app.signals import repository as signals_repository
-from app.signals.enums import EvalLabel, LabelSource
-from app.signals.models import Signal, SignalAnalysis
+from app.feed import repository as feed_repository
+from app.feed.enums import EvalLabel, LabelSource
+from app.feed.models import Signal, SignalAnalysis
 
 
 async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> ClaimOut:
     """기사를 로그인 사용자의 담당으로 지정"""
-    signal = await signals_repository.get_signal_for_update(session, signal_id)
+    signal = await feed_repository.get_signal_for_update(session, signal_id)
 
     if signal.deal is not None:
         raise SignalAlreadyClaimedError(signal.deal.owner_id, signal.deal.owner.name)
@@ -54,6 +55,17 @@ async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) ->
         stage=signal.deal.stage,
         tier=judgment.tier,
         tier_reason=judgment.reason,
+    )
+
+
+async def list_signal_owners(session: AsyncSession, signal_ids: list[UUID]) -> ItemsData[SignalOwnerOut]:
+    """담당자가 있는 기사의 담당자"""
+    deals = await repository.list_deals_of_signals(session, signal_ids)
+    return ItemsData(
+        items=[
+            SignalOwnerOut(signal_id=deal.signal_id, owner=UserRefOut(user_id=deal.owner_id, name=deal.owner.name))
+            for deal in deals
+        ]
     )
 
 
@@ -188,7 +200,7 @@ async def _sync_signal_eval(session: AsyncSession, signal_id: UUID, request: Res
         signal_eval.update_purchase(request.purchase_route, request.bid_notice_no)
         return False, signal_eval.label
 
-    signal = await signals_repository.get_signal_for_update(session, signal_id)
+    signal = await feed_repository.get_signal_for_update(session, signal_id)
     await cases_repository.save_signal_eval(session, _positive_eval(signal, request))
     return True, EvalLabel.POSITIVE
 

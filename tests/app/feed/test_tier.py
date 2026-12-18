@@ -6,9 +6,9 @@ from app.auth.models import User
 from app.bids.enums import ProcurementStatus
 from app.bids.models import SignalProcurement
 from app.deals.models import Deal
-from app.signals import utils
-from app.signals.enums import LoweredReason, Tier, TopicType
-from app.signals.models import Signal, SignalAnalysis, SignalRestore, TierJudgment
+from app.feed import utils
+from app.feed.enums import LoweredReason, Tier, TopicType
+from app.feed.models import Signal, SignalAnalysis, SignalRestore, TierJudgment
 
 _TODAY = date(2026, 7, 6)
 _PUBLISHED = date(2026, 7, 5)

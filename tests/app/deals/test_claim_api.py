@@ -10,7 +10,7 @@ from app.core import clock, ids
 from app.core.config import get_settings
 from app.deals.enums import DealStage
 from app.deals.models import Deal, DealStageHistory
-from app.signals.enums import Tier, TopicType
+from app.feed.enums import Tier, TopicType
 from tests import database
 
 
@@ -67,7 +67,10 @@ def test_맡은_기사는_지금_연락에서_지켜보기로_옮겨진다(
 
     feed = client.get("/api/signals", params={"tier": "watch"}, headers=auth_headers).json()["data"]
     assert feed["counts"] == {"now": 0, "watch": 1, "lowered": 0}
-    assert feed["items"][0]["owner"]["name"] == "홍길동"
+    owners = client.get("/api/deals/owners", params={"signalIds": [str(signal_id)]}, headers=auth_headers)
+    assert owners.json()["data"]["items"] == [
+        {"signalId": str(signal_id), "owner": {"userId": str(_user_id_of(auth_headers)), "name": "홍길동"}}
+    ]
 
 
 def test_이미_담당자가_있으면_409이고_그_담당자를_알린다(

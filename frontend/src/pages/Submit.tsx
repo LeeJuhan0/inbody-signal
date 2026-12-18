@@ -1,8 +1,9 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ApiError, api } from "../api";
+import { ApiError, api, query } from "../api";
+import { watchPointsOf, withExtras } from "../assemble";
 import { SignalCard } from "../SignalCard";
-import type { Analysis } from "../types";
+import type { Analysis, Similar, SignalCard as Card, WatchPoint } from "../types";
 import { messageOf } from "../ui";
 
 export function Submit() {
@@ -15,9 +16,17 @@ export function Submit() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [card, setCard] = useState<{ signal: Card; watchPoints: WatchPoint[] } | null>(null);
+
   const load = (id: string) =>
     api<Analysis>("GET", `/signals/${id}/analysis`)
-      .then(setAnalysis)
+      .then(async (loaded) => {
+        if (loaded.signal) {
+          const [[signal], similar] = await Promise.all([withExtras([loaded.signal]), api<Similar>("GET", `/cases/similar${query({ signalId: id })}`)]);
+          setCard({ signal, watchPoints: watchPointsOf(loaded.signal, similar.watchPoints) });
+        }
+        setAnalysis(loaded);
+      })
       .catch((reason) => setError(messageOf(reason)));
 
   useEffect(() => {
@@ -31,6 +40,7 @@ export function Submit() {
     setBusy(true);
     setError(null);
     setAnalysis(null);
+    setCard(null);
     setSignalId(null);
     try {
       const payload = manual ? { url: url.trim(), title: title.trim(), body: body.trim() } : { url: url.trim() };
@@ -83,13 +93,13 @@ export function Submit() {
           <p className="sub">같은 주소를 다시 넣으면 재분석합니다</p>
         </div>
       )}
-      {analysis?.status === "done" && analysis.signal && (
+      {analysis?.status === "done" && card && (
         <div className="split">
-          <SignalCard signal={analysis.signal} withComments={false} onChanged={() => void load(analysis.signalId)} />
+          <SignalCard signal={card.signal} withComments={false} onChanged={() => void load(analysis.signalId)} />
           <aside className="box stack">
             <h3>유심히 볼 부분</h3>
-            {analysis.signal.watchPoints.length === 0 && <p className="sub">따로 표시할 부분이 없습니다</p>}
-            {analysis.signal.watchPoints.map((point, index) => (
+            {card.watchPoints.length === 0 && <p className="sub">따로 표시할 부분이 없습니다</p>}
+            {card.watchPoints.map((point, index) => (
               <label className="row top" key={index} style={{ fontSize: 13 }}>
                 <input type="checkbox" style={{ marginTop: 4 }} />
                 <span>{point.message}</span>

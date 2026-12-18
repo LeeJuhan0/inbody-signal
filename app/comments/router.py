@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, Query, status
 
 from app import deps
 from app.comments import service
-from app.comments.schemas import CommentOut, CommentRequest
-from app.core.schemas import ApiResponse, ListData
+from app.comments.schemas import CommentCountOut, CommentOut, CommentRequest
+from app.core.schemas import ApiResponse, ItemsData, ListData
 
 router = APIRouter(prefix="/api", tags=["comments"])
 
@@ -44,3 +44,15 @@ async def delete_comment(
     """본인 댓글 삭제"""
     await service.delete_comment(session, user_id, comment_id)
     return None
+
+
+@router.get(
+    "/comments/counts",
+    response_model=ApiResponse[ItemsData[CommentCountOut]],
+    dependencies=[Depends(deps.get_current_user_id)],
+)
+async def list_comment_counts(
+    signal_ids: deps.SignalIds, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
+) -> ApiResponse[ItemsData[CommentCountOut]]:
+    """기사별 댓글 수 묶음 조회"""
+    return ApiResponse(trace_id=trace_id, data=await service.list_comment_counts(session, signal_ids))

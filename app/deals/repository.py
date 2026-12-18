@@ -9,8 +9,8 @@ from app.auth.models import User
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.exceptions import DealNotFoundError
 from app.deals.models import Deal, DealResult, DealStageHistory
-from app.signals.enums import LoweredReason, Tier
-from app.signals.models import Signal, SignalAnalysis
+from app.feed.enums import LoweredReason, Tier
+from app.feed.models import Signal, SignalAnalysis
 
 type DealRow = tuple[Deal, Signal, SignalAnalysis | None]
 
@@ -141,3 +141,8 @@ async def count_won_deals(session: AsyncSession, owner_id: UUID) -> int:
         .where(Deal.owner_id == owner_id, DealResult.inbody_won.is_(True))
     )
     return await session.scalar(statement) or 0
+
+
+async def list_deals_of_signals(session: AsyncSession, signal_ids: list[UUID]) -> list[Deal]:
+    """기사들에 잡힌 영업 건"""
+    return list(await session.scalars(select(Deal).where(Deal.signal_id.in_(signal_ids))))

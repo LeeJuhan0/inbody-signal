@@ -4,9 +4,8 @@ from uuid import UUID
 
 from pydantic import StringConstraints, model_validator
 
-from app.bids.enums import ProcurementStatus
-from app.core.schemas import CamelModel, CamelValue, ListData, UserRefOut
-from app.signals.enums import AnalysisStatus, CaseOutcome, LoweredReason, Tier, TopicType, WatchPointType
+from app.core.schemas import CamelModel, CamelValue, ListData
+from app.feed.enums import AnalysisStatus, LoweredReason, Tier, TopicType
 
 
 class TierCountsOut(CamelModel):
@@ -15,44 +14,6 @@ class TierCountsOut(CamelModel):
     now: int
     watch: int
     lowered: int
-
-
-class ChunksOut(CamelModel):
-    """기사 원문에서 뽑은 칸별 문장"""
-
-    budget_amount: str | None
-    budget_stage: str | None
-    need: str | None
-    timeline: str | None
-    summary: str | None
-
-
-class ProcurementOut(CamelModel):
-    """조달 대조 결과와 가장 이른 공고"""
-
-    status: Annotated[ProcurementStatus, CamelValue]
-    first_notice_date: date | None
-    notice_title: str | None
-    notice_url: str | None
-    org_notice_count: int
-
-
-class DepartmentOut(CamelModel):
-    """담당 부서와 그 근거"""
-
-    name: str | None
-    source: Literal["userInput", "article", "pastNotice", "unknown"]
-    evidence: str | None
-    phone: str | None
-    source_url: str | None
-
-
-class PriceRangeOut(CamelModel):
-    """같은 시설 유형 과거 공고 금액 범위"""
-
-    min_krw: int
-    max_krw: int
-    case_count: int
 
 
 class MarksOut(CamelModel):
@@ -84,6 +45,13 @@ class ClusterRequest(CamelModel):
     target_signal_id: UUID
 
 
+class ArticleDepartmentOut(CamelModel):
+    """기사 문장에서 읽은 담당 부서와 근거"""
+
+    name: str
+    evidence: str | None
+
+
 class SignalCardOut(CamelModel):
     """피드의 기사 카드 한 장"""
 
@@ -102,12 +70,8 @@ class SignalCardOut(CamelModel):
     budget_stage: int | None
     budget_amount_krw: int | None
     days_until_open: int | None
-    chunks: ChunksOut
-    procurement: ProcurementOut
-    department: DepartmentOut
-    price_range: PriceRangeOut | None
-    owner: UserRefOut | None
-    comment_count: int
+    organization_id: UUID | None
+    article_department: ArticleDepartmentOut | None
     my_marks: MarksOut
     article_url: str
     duplicates: list[DuplicateOut]
@@ -140,28 +104,8 @@ class DepartmentUpdateOut(CamelModel):
     """고쳐 적은 뒤 카드에 보일 부서"""
 
     signal_id: UUID
-    department: DepartmentOut
-
-
-class WatchPointOut(CamelModel):
-    """카드에서 유심히 볼 부분 한 건"""
-
-    type: Annotated[WatchPointType, CamelValue]
-    slot: str | None
-    message: str
-
-
-class SimilarCaseOut(CamelModel):
-    """카드에 붙는 참고 사례 한 건"""
-
-    case_id: UUID
-    title: str
-    org_name: str
-    published_at: date
-    outcome: Annotated[CaseOutcome, CamelValue]
-    notice_date: date | None
-    lead_days: int | None
-    budget_krw: int | None
+    name: str
+    phone: str | None
 
 
 class SignalDetailOut(SignalCardOut):
@@ -169,8 +113,6 @@ class SignalDetailOut(SignalCardOut):
 
     evidence_sentence: str | None
     keywords: list[str]
-    watch_points: list[WatchPointOut]
-    similar_cases: list[SimilarCaseOut]
 
 
 class SignalSubmitRequest(CamelModel):

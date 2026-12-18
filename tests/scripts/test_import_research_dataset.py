@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.bids.models import BidNotice
-from app.signals.enums import EvalLabel, LabelSource, NegReason
+from app.feed.enums import EvalLabel, LabelSource, NegReason
 from app.cases import service as cases_service
 from app.cases.models import SignalChunk, SignalEval
 from scripts import import_research_dataset

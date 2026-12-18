@@ -51,6 +51,12 @@ class ListData[T](CamelModel):
     page: PageOut
 
 
+class ItemsData[T](CamelModel):
+    """페이지 없는 묶음 조회 응답 data"""
+
+    items: list[T]
+
+
 class ApiResponse[T](CamelModel):
     """성공 응답 봉투 traceId data"""
 

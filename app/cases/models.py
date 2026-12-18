@@ -10,8 +10,8 @@ from app.bids.enums import ProcurementStatus
 from app.core import ids
 from app.core.orm import Base, enum_type
 from app.deals.enums import PurchaseRoute
-from app.signals.enums import LoweredReason, Tier, TopicType
-from app.signals.enums import EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
+from app.feed.enums import LoweredReason, Tier, TopicType
+from app.feed.enums import EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
 
 EMBEDDING_DIMENSIONS = 1024
 
