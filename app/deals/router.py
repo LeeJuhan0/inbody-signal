@@ -4,10 +4,18 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 
 from app import deps
-from app.core.schemas import ApiResponse, ListData, SnakeInput
+from app.core.schemas import ApiResponse, ItemsData, ListData, SnakeInput
 from app.deals import service
 from app.deals.enums import DealStage
-from app.deals.schemas import ClaimOut, DealOut, DealUpdateRequest, ProfileData, ResultRecordedOut, ResultRequest
+from app.deals.schemas import (
+    ClaimOut,
+    DealOut,
+    DealUpdateRequest,
+    ProfileData,
+    ResultRecordedOut,
+    ResultRequest,
+    SignalOwnerOut,
+)
 
 router = APIRouter(prefix="/api", tags=["deals"])
 
@@ -39,6 +47,18 @@ async def list_deals(
     """영업 진행 목록"""
     data = await service.list_deals(session, user_id, owner == "me", stage, _IS_CLOSED[deal_status], page, size)
     return ApiResponse(trace_id=trace_id, data=data)
+
+
+@router.get(
+    "/deals/owners",
+    response_model=ApiResponse[ItemsData[SignalOwnerOut]],
+    dependencies=[Depends(deps.get_current_user_id)],
+)
+async def list_signal_owners(
+    signal_ids: deps.SignalIds, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
+) -> ApiResponse[ItemsData[SignalOwnerOut]]:
+    """기사별 담당자 묶음 조회"""
+    return ApiResponse(trace_id=trace_id, data=await service.list_signal_owners(session, signal_ids))
 
 
 @router.get("/deals/{deal_id}", response_model=ApiResponse[DealOut])
