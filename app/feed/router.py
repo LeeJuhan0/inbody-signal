@@ -7,6 +7,11 @@ from app.core.schemas import ApiResponse
 from app.feed import service
 from app.feed.enums import AnalysisStatus, Tier
 from app.feed.schemas import (
+    CollectedAnalysisRequest,
+    CollectedFailureRequest,
+    CollectedOut,
+    CollectRequest,
+    NewUrlsData,
     AnalysisOut,
     SignalSubmitOut,
     SignalSubmitRequest,
@@ -138,3 +143,38 @@ async def get_signal_detail(
 ) -> ApiResponse[SignalDetailOut]:
     """펼친 카드 한 장 조회"""
     return ApiResponse(trace_id=trace_id, data=await service.get_signal_detail(session, user_id, signal_id))
+
+
+internal_router = APIRouter(
+    prefix="/api/internal", tags=["internal"], dependencies=[Depends(deps.verify_internal_token)]
+)
+
+
+@internal_router.post("/articles/new-urls", response_model=ApiResponse[NewUrlsData])
+async def list_new_urls(
+    request: NewUrlsData, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
+) -> ApiResponse[NewUrlsData]:
+    """수집 람다가 찾은 주소 가운데 새 주소만"""
+    return ApiResponse(trace_id=trace_id, data=NewUrlsData(urls=await service.list_new_urls(session, request.urls)))
+
+
+@internal_router.post("/articles", response_model=ApiResponse[CollectedOut])
+async def accept_collected(
+    request: CollectRequest, session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)
+) -> ApiResponse[CollectedOut]:
+    """적재 람다가 큐에서 받은 기사 접수"""
+    return ApiResponse(trace_id=trace_id, data=await service.accept_collected(session, request.url))
+
+
+@internal_router.put("/articles/{signal_id}/analysis", status_code=status.HTTP_204_NO_CONTENT)
+async def save_collected_analysis(signal_id: UUID, request: CollectedAnalysisRequest, session: deps.DbSession) -> None:
+    """적재 람다가 낸 분석 저장"""
+    await service.save_collected_analysis(session, signal_id, request)
+    return None
+
+
+@internal_router.put("/articles/{signal_id}/failure", status_code=status.HTTP_204_NO_CONTENT)
+async def fail_collected(signal_id: UUID, request: CollectedFailureRequest, session: deps.DbSession) -> None:
+    """적재 람다가 알린 분석 실패 기록"""
+    await service.fail_collected(session, signal_id, request.reason)
+    return None

@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import repository as auth_repository
+from app.bids import service as bids_service
 from app.cases import repository as cases_repository
 from app.clients import article as article_client
 from app.clients import bedrock, naver
@@ -19,6 +20,7 @@ from app.organizations import repository as organizations_repository
 from app.feed import repository, utils
 from app.feed.enums import AnalysisStatus, ClusterAction, LoweredReason, Tier
 from app.feed.exceptions import (
+    AnalysisMismatchError,
     ArticleFetchFailedError,
     OrganizationNotIdentifiedError,
     SignalAlreadyClusteredError,
@@ -29,6 +31,8 @@ from app.feed.exceptions import (
 )
 from app.feed.models import Signal, SignalMark, TierJudgment
 from app.feed.schemas import (
+    CollectedAnalysisRequest,
+    CollectedOut,
     ArticleDepartmentOut,
     AnalysisErrorOut,
     AnalysisOut,
@@ -267,12 +271,12 @@ def _article_department_out(signal: Signal) -> ArticleDepartmentOut | None:
 
 async def submit_signal(session: AsyncSession, user_id: UUID | None, request: SignalSubmitRequest) -> tuple[UUID, bool]:
     """기사 접수, 기사 id 와 발행일을 아는지 여부"""
-    values = await _article_values(request)
     known = await repository.get_signal_by_url(session, request.url)
 
     if known is not None and not _is_reanalyzable(known):
         raise SignalDuplicateError(known.id)
 
+    values = await _article_values(request)
     published_at = values["published_at"]
     values["published_at"] = published_at or clock.today_kst()
 
@@ -348,14 +352,57 @@ async def read_submitted(session: AsyncSession, signal_id: UUID) -> tuple[str, s
 
 async def extract(title: str, body: str, published_at: date | None) -> tuple[dict[str, Any], dict[str, str], list[list[float]], date | None]:
     """분석 값, 칸별 청크, 임베딩, 본문에 적힌 발행일 추출"""
+    raw, vectors = await extract_raw(title, body, published_at)
+    values, chunks, extracted_date = await asyncio.to_thread(utils.clean_extraction, raw, body)
+    return values, chunks, vectors, extracted_date
+
+
+async def extract_raw(title: str, body: str, published_at: date | None) -> tuple[dict[str, Any], list[list[float]]]:
+    """모델 출력 원본과 칸별 청크 임베딩, DB 없이 도는 분석"""
     text = utils.extraction_input(title, body, published_at)
     raw = await bedrock.extract_json(utils.EXTRACTION_SYSTEM, text, utils.EXTRACTION_SCHEMA)
-    values, chunks, extracted_date = await asyncio.to_thread(utils.clean_extraction, raw, body)
+    _, chunks, _ = await asyncio.to_thread(utils.clean_extraction, raw, body)
 
     if "summary" not in chunks:
         raise ValueError("요약이 없는 추출 결과")
 
-    return values, chunks, await bedrock.embed(list(chunks.values())), extracted_date
+    return raw, await bedrock.embed(list(chunks.values()))
+
+
+async def accept_collected(session: AsyncSession, url: str) -> CollectedOut:
+    """수집 기사를 접수해 분석할 제목과 본문을 돌려줌"""
+    accepted = await collect_article(session, url)
+
+    if accepted is None:
+        return CollectedOut(signal_id=None)
+
+    signal_id, published_at_known = accepted
+    title, body, _, published_at = await read_submitted(session, signal_id)
+    return CollectedOut(
+        signal_id=signal_id, title=title, body=body, published_at=published_at, published_at_known=published_at_known
+    )
+
+
+async def save_collected_analysis(session: AsyncSession, signal_id: UUID, request: CollectedAnalysisRequest) -> None:
+    """적재 람다가 낸 분석을 정리해 저장하고 조달 대조"""
+    _, body, _, _ = await read_submitted(session, signal_id)
+    values, chunks, extracted_date = await asyncio.to_thread(utils.clean_extraction, request.raw, body)
+
+    if len(chunks) != len(request.vectors):
+        raise AnalysisMismatchError()
+
+    published_at = None if request.published_at_known else extracted_date
+    await save_analysis(session, signal_id, values, chunks, request.vectors, published_at)
+    await bids_service.match_signals(session, await list_match_inputs(session, signal_id))
+    await record_ingest(session, signal_id, request.latency_ms, None)
+    return None
+
+
+async def fail_collected(session: AsyncSession, signal_id: UUID, reason: str) -> None:
+    """적재 람다가 알린 분석 실패 기록"""
+    await fail_analysis(session, signal_id)
+    await record_ingest(session, signal_id, None, reason)
+    return None
 
 
 async def save_analysis(

@@ -1,3 +1,4 @@
+import hmac
 import time
 import logging
 from collections.abc import AsyncIterator
@@ -42,6 +43,16 @@ def verify_origin(origin: str | None = Header(default=None)) -> None:
     """쿠키로 식별하는 API의 Origin 검사"""
     if not utils.is_origin_allowed(origin, get_settings().allowed_origins):
         raise OriginNotAllowedError()
+
+    return None
+
+
+def verify_internal_token(x_internal_token: str | None = Header(default=None)) -> None:
+    """적재 람다가 보내는 내부 토큰 검사"""
+    expected = get_settings().internal_token
+
+    if not expected or not hmac.compare_digest((x_internal_token or "").encode(), expected.encode()):
+        raise UnauthorizedError()
 
     return None
 

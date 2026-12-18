@@ -1,11 +1,9 @@
-# /etc/cron.d/signal 로 설치된다. 시각은 한국 시간.
+# /etc/cron.d/signal 로 설치된다. 시각은 한국 시간. 뉴스 수집과 적재는 EventBridge 와 람다가 한다.
 CRON_TZ=Asia/Seoul
 SHELL=/bin/bash
 RUN="cd /opt/signal && docker compose exec -T api python -m"
 LOG=/var/log/signal-cron.log
 
-# 뉴스 수집과 적재: 30분마다, 지난 90분 안에 나온 기사만(겹치는 구간은 주소 중복으로 걸러진다)
-*/30 * * * * root eval "$RUN scripts.collect_news --minutes 90" >> $LOG 2>&1
 # 통계 집계: 한 시간마다
 5 * * * *    root eval "$RUN scripts.aggregate_stats" >> $LOG 2>&1
 # 참고 사례 품질 평가: 새벽 3시
@@ -14,5 +12,3 @@ LOG=/var/log/signal-cron.log
 0 4 * * *    root eval "$RUN scripts.collect_bids" >> $LOG 2>&1
 # DB 백업: 새벽 4시 30분
 30 4 * * *   root cd /opt/signal && . ./.env && docker compose exec -T postgres pg_dump -U signal -Fc signal | aws s3 cp - "s3://$BACKUP_BUCKET/backup/$(date +\%F).dump" >> $LOG 2>&1
-# 인증서 발급과 갱신: 30분마다. 유효하면 아무것도 하지 않고, kro.kr 공용 발급 한도에 걸렸으면 풀릴 때까지 다시 시도한다
-17,47 * * * * root bash /opt/signal/cert.sh >> $LOG 2>&1

@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
     handlers.register(app)
     app.include_router(auth_router.router)
     app.include_router(feed_router.router)
+    app.include_router(feed_router.internal_router)
     app.include_router(comments_router.router)
     app.include_router(cases_router.router)
     app.include_router(bids_router.router)
