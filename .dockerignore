@@ -1,0 +1,17 @@
+.git
+.github
+.venv
+.env
+.env.*
+.pytest_cache
+__pycache__
+*.pyc
+docs
+infra
+!infra/deploy
+!infra/nginx
+frontend/node_modules
+frontend/dist
+**/.terraform
+research
+tests

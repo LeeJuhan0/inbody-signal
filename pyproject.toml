@@ -1,0 +1,35 @@
+[project]
+name = "inbody-signal"
+version = "0.1.0"
+description = "공공 영업 시그널 수집·우선순위 판단 서비스"
+requires-python = ">=3.14,<4.0"
+dependencies = [
+    "alembic>=1.14",
+    "fastapi>=0.115",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0",
+    "uvicorn>=0.30",
+    "argon2-cffi (>=23.1)",
+    "pyjwt[crypto] (>=2.9)",
+    "pgvector (>=0.3)",
+    "anthropic[bedrock] (>=1,<2)",
+    "httpx2 (>=2.0)",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=8",
+]
+
+[tool.poetry]
+package-mode = false
+
+[build-system]
+requires = ["poetry-core>=2.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
