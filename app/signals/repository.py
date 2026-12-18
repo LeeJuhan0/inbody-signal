@@ -15,6 +15,7 @@ from app.cases.models import SignalChunk, SignalEval
 from app.core.exceptions import SignalNotFoundError
 from app.signals.enums import AnalysisStatus, ClusterAction, Tier
 from app.signals.models import (
+    SignalIngest,
     Signal,
     SignalAnalysis,
     SignalAnalysisHistory,
@@ -263,5 +264,14 @@ async def move_cluster(session: AsyncSession, cluster_id: UUID, target_cluster_i
 async def save_cluster_edit(session: AsyncSession, signal_id: UUID, user_id: UUID | None, action: ClusterAction) -> None:
     """기사가 묶이거나 빠진 기록 저장"""
     session.add(SignalClusterEdit(signal_id=signal_id, user_id=user_id, action=action))
+    await session.flush()
+    return None
+
+
+async def save_ingest(session: AsyncSession, signal_id: UUID, latency_ms: int | None, error_reason: str | None, now: datetime) -> None:
+    """기사의 적재 시도 결과를 새로 넣거나 덮어쓰기"""
+    ingest = await session.get(SignalIngest, signal_id) or SignalIngest(signal_id=signal_id)
+    ingest.record(latency_ms, error_reason, now)
+    session.add(ingest)
     await session.flush()
     return None
