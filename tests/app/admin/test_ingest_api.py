@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 
 from app import deps
-from app.signals import service as signals_service
+from app.feed import service as feed_service
 
 _URL = "https://news.example.com/ingest"
 
@@ -31,7 +31,7 @@ def test_분석에_실패한_기사는_사유와_시도_횟수가_실패_목록�
         raise TimeoutError()
 
     signal_id = client.post("/api/signals", json={"url": _URL}, headers=auth_headers).json()["data"]["signalId"]
-    monkeypatch.setattr(signals_service, "extract", _broken)
+    monkeypatch.setattr(feed_service, "extract", _broken)
     for _ in range(2):
         asyncio.run(deps.analyze_signal(UUID(signal_id), True))
 

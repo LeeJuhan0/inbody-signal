@@ -6,7 +6,7 @@ from pydantic import StringConstraints, model_validator
 
 from app.bids.enums import ProcurementStatus
 from app.core.schemas import CamelModel, CamelValue, ListData, UserRefOut
-from app.signals.enums import AnalysisStatus, CaseOutcome, LoweredReason, Tier, TopicType, WatchPointType
+from app.feed.enums import AnalysisStatus, CaseOutcome, LoweredReason, Tier, TopicType, WatchPointType
 
 
 class TierCountsOut(CamelModel):

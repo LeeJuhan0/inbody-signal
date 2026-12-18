@@ -10,8 +10,8 @@ from app.core.exceptions import ForbiddenError, VersionConflictError
 from app.core.orm import Base, enum_type
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.exceptions import ClosedDealStageError, ContactRequiresMeetingError
-from app.signals.enums import LoweredReason, Tier
-from app.signals.models import Signal
+from app.feed.enums import LoweredReason, Tier
+from app.feed.models import Signal
 
 
 class Deal(Base):

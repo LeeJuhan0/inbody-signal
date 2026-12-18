@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.admin.enums import RuleErrorType
 from app.bids.enums import ProcurementStatus
 from app.core.orm import Base
-from app.signals.enums import EvalLabel, LoweredReason, NegReason, Tier
+from app.feed.enums import EvalLabel, LoweredReason, NegReason, Tier
 
 
 class DailySignalStat(Base):

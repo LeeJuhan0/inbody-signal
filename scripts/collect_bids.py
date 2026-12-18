@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from app.bids import service as bids_service
 from app.clients import postgres
 from app.core import clock
-from app.signals import service as signals_service
+from app.feed import service as feed_service
 
 _OVERLAP_DAYS = 7
 
@@ -20,7 +20,7 @@ async def main() -> None:
     rows = await bids_service.fetch_notices(arguments.since or today - timedelta(days=_OVERLAP_DAYS - 1), today)
     async with postgres.transaction() as session:
         saved_count = await bids_service.save_notices(session, rows)
-        matched_count = await bids_service.match_signals(session, await signals_service.list_match_inputs(session))
+        matched_count = await bids_service.match_signals(session, await feed_service.list_match_inputs(session))
     sys.stdout.write(f"입찰공고 {len(rows)}건을 받아 {saved_count}건을 새로 저장했고, 기사 {matched_count}건을 대조했습니다.\n")
     return None
 

@@ -10,8 +10,8 @@ from sqlalchemy import select
 from app.bids.models import BidNotice
 from app.core import clock, ids
 from app.organizations.models import Organization, OrganizationAlias
-from app.signals.enums import AnalysisStatus, EvalLabel
-from app.signals.models import Signal, SignalAnalysis, SignalAnalysisHistory
+from app.feed.enums import AnalysisStatus, EvalLabel
+from app.feed.models import Signal, SignalAnalysis, SignalAnalysisHistory
 from app.cases.models import SignalSimilarCase
 from app.cases.models import SignalChunk, SignalEval
 from tests import database

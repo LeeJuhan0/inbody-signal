@@ -12,8 +12,8 @@ from app.bids.enums import ProcurementStatus
 from app.bids.models import SignalProcurement
 from app.core import ids
 from app.core.orm import Base, enum_type
-from app.signals import utils
-from app.signals.enums import AnalysisStatus, ClusterAction, LoweredReason, Tier, TopicType
+from app.feed import utils
+from app.feed.enums import AnalysisStatus, ClusterAction, LoweredReason, Tier, TopicType
 
 
 @dataclass(frozen=True)

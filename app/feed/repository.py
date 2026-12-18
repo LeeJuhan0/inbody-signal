@@ -13,8 +13,8 @@ from app.cases import utils as cases_utils
 from app.cases.models import SignalSimilarCase
 from app.cases.models import SignalChunk, SignalEval
 from app.core.exceptions import SignalNotFoundError
-from app.signals.enums import AnalysisStatus, ClusterAction, Tier
-from app.signals.models import (
+from app.feed.enums import AnalysisStatus, ClusterAction, Tier
+from app.feed.models import (
     SignalIngest,
     Signal,
     SignalAnalysis,

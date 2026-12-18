@@ -15,7 +15,7 @@ from app.bids import service as bids_service
 from app.clients import postgres
 from app.core.config import get_settings
 from app.core.exceptions import TokenExpiredError, UnauthorizedError
-from app.signals import service as signals_service
+from app.feed import service as feed_service
 
 _BEARER_PREFIX = "Bearer "
 
@@ -67,18 +67,18 @@ async def analyze_signal(signal_id: UUID, published_at_known: bool) -> None:
     started = time.monotonic()
     try:
         async with postgres.transaction() as session:
-            title, body, _, published_at = await signals_service.read_submitted(session, signal_id)
-        values, chunks, vectors, extracted_date = await signals_service.extract(
+            title, body, _, published_at = await feed_service.read_submitted(session, signal_id)
+        values, chunks, vectors, extracted_date = await feed_service.extract(
             title, body, published_at if published_at_known else None
         )
         async with postgres.transaction() as session:
-            await signals_service.save_analysis(
+            await feed_service.save_analysis(
                 session, signal_id, values, chunks, vectors, None if published_at_known else extracted_date
             )
-            await bids_service.match_signals(session, await signals_service.list_match_inputs(session, signal_id))
-            await signals_service.record_ingest(session, signal_id, int((time.monotonic() - started) * 1000), None)
+            await bids_service.match_signals(session, await feed_service.list_match_inputs(session, signal_id))
+            await feed_service.record_ingest(session, signal_id, int((time.monotonic() - started) * 1000), None)
     except Exception as error:
         _logger.exception("기사 분석 실패 signal_id=%s", signal_id)
         async with postgres.transaction() as session:
-            await signals_service.fail_analysis(session, signal_id)
-            await signals_service.record_ingest(session, signal_id, None, type(error).__name__)
+            await feed_service.fail_analysis(session, signal_id)
+            await feed_service.record_ingest(session, signal_id, None, type(error).__name__)

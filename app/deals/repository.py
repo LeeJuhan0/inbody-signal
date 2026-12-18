@@ -9,8 +9,8 @@ from app.auth.models import User
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.exceptions import DealNotFoundError
 from app.deals.models import Deal, DealResult, DealStageHistory
-from app.signals.enums import LoweredReason, Tier
-from app.signals.models import Signal, SignalAnalysis
+from app.feed.enums import LoweredReason, Tier
+from app.feed.models import Signal, SignalAnalysis
 
 type DealRow = tuple[Deal, Signal, SignalAnalysis | None]
 

@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from app.core import ids
-from app.signals import utils
+from app.feed import utils
 
 _BODY = "군은 ‘치유의 숲’을 조성한다.\n총사업비는 48억 원이다. 오는 8월 준공한다."
 

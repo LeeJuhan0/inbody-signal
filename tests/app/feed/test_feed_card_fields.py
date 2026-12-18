@@ -8,7 +8,7 @@ from app.bids.models import BidNotice
 from app.core import ids
 from app.organizations.enums import DepartmentSource
 from app.organizations.models import Organization, OrganizationDepartment
-from app.signals.enums import EvalLabel
+from app.feed.enums import EvalLabel
 from app.cases.models import SignalEval
 from tests import database
 

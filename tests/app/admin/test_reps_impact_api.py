@@ -10,8 +10,8 @@ from app.bids.enums import ProcurementStatus
 from app.bids.models import SignalProcurement
 from app.core import clock, ids
 from app.deals.models import Deal
-from app.signals.enums import TopicType
-from app.signals.models import Signal
+from app.feed.enums import TopicType
+from app.feed.models import Signal
 from tests.app.deals.test_claim_api import _headers_of, _user_id_of
 from tests import database
 

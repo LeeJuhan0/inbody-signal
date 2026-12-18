@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core import ids
-from app.signals.enums import TopicType
-from app.signals.models import SignalRestore
+from app.feed.enums import TopicType
+from app.feed.models import SignalRestore
 from tests import database
 
 

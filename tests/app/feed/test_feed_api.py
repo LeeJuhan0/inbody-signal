@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core import clock
-from app.signals.enums import AnalysisStatus, TopicType
+from app.feed.enums import AnalysisStatus, TopicType
 
 _URL = "/api/signals"
 

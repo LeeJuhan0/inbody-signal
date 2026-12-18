@@ -24,9 +24,9 @@ from app.organizations import utils as organizations_utils
 from app.organizations import repository as organizations_repository
 from app.organizations.enums import DepartmentSource
 from app.organizations.models import OrganizationDepartment
-from app.signals import repository, utils
-from app.signals.enums import AnalysisStatus, CaseOutcome, ClusterAction, LoweredReason, Tier, WatchPointType
-from app.signals.exceptions import (
+from app.feed import repository, utils
+from app.feed.enums import AnalysisStatus, CaseOutcome, ClusterAction, LoweredReason, Tier, WatchPointType
+from app.feed.exceptions import (
     ArticleFetchFailedError,
     OrganizationNotIdentifiedError,
     SignalAlreadyClusteredError,
@@ -35,8 +35,8 @@ from app.signals.exceptions import (
     SignalNotClusteredError,
     SignalNotRestorableError,
 )
-from app.signals.models import Signal, SignalMark, TierJudgment
-from app.signals.schemas import (
+from app.feed.models import Signal, SignalMark, TierJudgment
+from app.feed.schemas import (
     AnalysisErrorOut,
     AnalysisOut,
     SignalSubmitRequest,

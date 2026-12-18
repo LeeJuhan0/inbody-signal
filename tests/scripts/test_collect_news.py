@@ -6,9 +6,9 @@ import pytest
 from sqlalchemy import select
 
 from app.clients import article, bedrock, naver
-from app.signals import utils
-from app.signals.enums import AnalysisStatus
-from app.signals.models import Signal
+from app.feed import utils
+from app.feed.enums import AnalysisStatus
+from app.feed.models import Signal
 from scripts import collect_news
 from tests import database
 
