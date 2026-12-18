@@ -15,7 +15,7 @@ from app.inquiries.enums import InquiryStatus
 from app.inquiries.models import Inquiry
 from app.signals.enums import AnalysisStatus
 from app.signals.enums import ClusterAction
-from app.signals.models import Signal, SignalAnalysis, SignalClusterEdit, SignalRestore
+from app.signals.models import Signal, SignalAnalysis, SignalClusterEdit, SignalIngest, SignalRestore
 
 type DealFact = tuple[Deal, str, Signal, SignalAnalysis | None, date | None, DealResult | None]
 
@@ -207,3 +207,36 @@ async def list_recent_sim_evals(session: AsyncSession, limit: int) -> list[SimEv
     """최근 실행부터 유사도 평가 기록"""
     statement = select(SimEval).order_by(SimEval.evaluated_at.desc(), SimEval.id.desc()).limit(limit)
     return list(await session.scalars(statement))
+
+
+async def list_failed_ingests(session: AsyncSession, limit: int) -> list[tuple[Signal, SignalIngest | None]]:
+    """분석에 실패한 채 남은 기사와 적재 기록을 최근 순으로"""
+    statement = (
+        select(Signal, SignalIngest)
+        .outerjoin(SignalIngest, SignalIngest.signal_id == Signal.id)
+        .where(Signal.analysis_status == AnalysisStatus.FAILED)
+        .order_by(Signal.updated_at.desc())
+        .limit(limit)
+    )
+    return [(signal, ingest) for signal, ingest in await session.execute(statement)]
+
+
+async def list_recent_ingests(session: AsyncSession, limit: int) -> list[tuple[Signal, SignalIngest]]:
+    """성공한 적재를 최근 순으로"""
+    statement = (
+        select(Signal, SignalIngest)
+        .join(SignalIngest, SignalIngest.signal_id == Signal.id)
+        .where(SignalIngest.error_reason.is_(None))
+        .order_by(SignalIngest.finished_at.desc())
+        .limit(limit)
+    )
+    return [(signal, ingest) for signal, ingest in await session.execute(statement)]
+
+
+async def get_ingest_stats(session: AsyncSession, since: datetime) -> tuple[int, float | None]:
+    """그 시각 뒤 성공한 적재 건수와 평균 걸린 시간"""
+    statement = select(func.count(), func.avg(SignalIngest.latency_ms)).where(
+        SignalIngest.error_reason.is_(None), SignalIngest.finished_at >= since
+    )
+    count, average = (await session.execute(statement)).one()
+    return count, float(average) if average is not None else None

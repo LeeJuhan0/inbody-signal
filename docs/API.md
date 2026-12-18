@@ -2133,6 +2133,34 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 뉴스 수집(SIG-20), 규칙 필터(SIG-21), 5청크·주제 유형 추출(SIG-22), 임베딩·유사 사례 계산(SIG-23), 나라장터 공고 수집·조달 대조(SIG-25, SIG-29의 수집 부분), 평가 재실행(SIG-26), 기관명 대응표 수정, 계정 생성·사용 중지는 화면이 없는 내부 배치·스크립트·설정으로 처리한다. 관리자 API(4.25~4.33)는 조회와 문의 처리만 하고 이 작업들을 실행하지 않는다. 이 작업들의 결과는 위 조회 API의 응답(`tier`, `chunks`, `procurement`, `similarCases` 등)으로만 드러난다.
 
+### 4.38 관리자: 기사 적재 현황 — `GET /admin/ingest`
+
+기사 분석(적재)이 돌았는지, 얼마나 걸렸는지, 실패한 기사가 남았는지 본다. 관리자만 호출한다(403 `ADMIN_ONLY`).
+
+```json
+{
+  "traceId": "0d6f3c2a9b7e4f1a8c5d2e3f4a5b6c7d",
+  "data": {
+    "windowHours": 24,
+    "succeededCount": 11,
+    "perHalfHour": 0.23,
+    "avgLatencyMs": 9400,
+    "failures": [
+      { "signalId": "0197a1b2-0000-7000-8000-000000000001", "title": "○○군 치유의 숲 조성 착수", "articleUrl": "https://news.example.com/1", "reason": "ThrottlingException", "attemptCount": 2, "failedAt": "2026-12-18T03:30:12Z" }
+    ],
+    "recent": [
+      { "signalId": "0197a1b2-0000-7000-8000-000000000002", "title": "○○시 보건지소 신축 국비 확보", "latencyMs": 8700, "finishedAt": "2026-12-18T04:00:09Z" }
+    ]
+  }
+}
+```
+
+1. 기사 한 건을 분석할 때마다 `signal_ingests` 에 시도 횟수, 걸린 시간(성공), 실패 사유(예외 이름)를 남긴다. 다시 시도하면 횟수를 올리고 마지막 결과로 덮어쓴다.
+2. `failures` 는 지금 분석 상태가 `failed` 인 기사다(최근 20건 `초안`). 큐를 두지 않은 시연 구성에서 실패 보관 큐를 대신한다. 다시 넣으면(4.7) 재분석되고 성공하면 목록에서 빠진다.
+3. `succeededCount`, `perHalfHour`, `avgLatencyMs` 는 최근 24시간에 성공한 적재 기준이다 `초안`. `perHalfHour` 는 건수를 48로 나눈 값이다.
+4. `recent` 는 최근에 성공한 2건이다 `초안`.
+5. 이 기록을 두기 전에 적재한 기사와, 원문 수집 단계에서 실패해 기사로 저장되지 않은 주소는 나오지 않는다.
+
 ## 5. 판정·enum 계약
 
 ### 5.1 tier·loweredReason 결정 규칙
@@ -2358,3 +2386,4 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | 2026-12-18 | 탭 이름 "내려간 것"을 "보류"로 변경(API 값 `lowered`는 유지), 담당자 보류(4.36)와 `loweredReason` `held` 추가, 다시 올리기(4.9) 대상에 `held` 추가 | 이주한 |
 | 2026-12-18 | 지금 연락으로 올리기(4.37) 추가, 보류와 함께 "담당자가 정한 단계"로 통합, 카드에 `overridden` 추가, 오류 코드 `SIGNAL_NOT_HOLDABLE`을 `SIGNAL_ALREADY_IN_TIER`로 변경 | 이주한 |
 | 2026-12-18 | 묶기와 빼기 기록(`signal_cluster_edits`)과 판정 품질의 `clustering` 추가. 기사 넣기에 nginx 분당 5회 제한(IP, 토큰 각각) | 이주한 |
+| 2026-12-18 | 관리자 적재 현황 `GET /admin/ingest` 추가(`signal_ingests`) | 이주한 |

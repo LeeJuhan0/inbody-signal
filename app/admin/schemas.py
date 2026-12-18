@@ -335,3 +335,34 @@ class RuleErrorsOut(CamelModel):
     low_sample: bool
     items: list[RuleErrorOut]
     page: PageOut
+
+
+class IngestFailureOut(CamelModel):
+    """분석에 실패한 채 남은 기사 한 건"""
+
+    signal_id: UUID
+    title: str
+    article_url: str
+    reason: str | None
+    attempt_count: int
+    failed_at: datetime
+
+
+class IngestRecentOut(CamelModel):
+    """최근에 성공한 적재 한 건"""
+
+    signal_id: UUID
+    title: str
+    latency_ms: int | None
+    finished_at: datetime
+
+
+class IngestOut(CamelModel):
+    """기사 적재 현황"""
+
+    window_hours: int
+    succeeded_count: int
+    per_half_hour: float
+    avg_latency_ms: int | None
+    failures: list[IngestFailureOut]
+    recent: list[IngestRecentOut]
