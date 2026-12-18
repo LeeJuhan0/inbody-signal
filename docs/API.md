@@ -1233,6 +1233,8 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | 사용자 동기화 | ERP의 사번·부서·재직 여부를 내부 사용자에 반영한다 |
 | 재직 종료 시 리프레시 토큰 폐기 | ERP에서 재직 종료·권한 회수가 오면 그 사용자의 Refresh를 모두 폐기한다 |
 
+적재 람다가 부르는 내부 API는 4.40에 따로 있다.
+
 ### 관리자 API 공통 (4.25~4.33)
 
 1. 경로는 `/api/admin/*`이고 `role`이 `admin`인 사용자만 부른다. 아니면 403 `ADMIN_ONLY`(아래 각 API의 오류 표에서는 생략). 관리자 API는 관리자 도메인(`admin.signal.example.com`, 이름 미정)으로만 받는다 — 확정(2026-12-16). 영업 담당자용 도메인에서 `/api/admin/*`을 부르면 nginx가 404를 낸다. 같은 FastAPI 서버가 받고, 관리자 도메인은 운영자 IP만 허용한다(초안). 로그인(`/api/auth/*`)은 두 도메인 모두에서 되고 Refresh 쿠키는 도메인마다 따로다.
@@ -2104,6 +2106,21 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 7. 없는 기사 id는 오류가 아니다. 값이 없는 것으로 답한다.
 8. 묶음 조회 하나가 실패하면 화면은 카드 목록을 그리지 않고 다시 시도를 보인다 `초안`.
 
+### 4.40 내부 적재 API — `/internal/articles`
+
+수집 람다와 적재 람다만 부른다. 화면은 쓰지 않는다. nginx를 거쳐 들어오고(분당 60회 제한 `초안`), `X-Internal-Token` 헤더가 서버의 값(SSM `INTERNAL_TOKEN`)과 같아야 한다. 없거나 다르면 401 `UNAUTHORIZED`다. 사용자 토큰으로는 부를 수 없다.
+
+| Method | Path | 요청 | 응답 |
+|---|---|---|---|
+| POST | `/internal/articles/new-urls` | `{urls}` (최대 600개) | 200 `{urls}`. 아직 저장하지 않은 주소만 |
+| POST | `/internal/articles` | `{url}` | 200 `{signalId, title, body, publishedAt, publishedAtKnown}`. 이미 있는 기사거나 원문 수집에 실패하면 `signalId`가 null이고 람다는 그 메시지를 끝낸다 |
+| PUT | `/internal/articles/{signalId}/analysis` | `{raw, vectors, publishedAtKnown, latencyMs}` | 204. 분석 값, 청크, 참고 사례, 묶음을 저장하고 조달 대조를 한다 |
+| PUT | `/internal/articles/{signalId}/failure` | `{reason}` (100자) | 204. 분석 실패와 사유를 기록한다(4.38에 나온다) |
+
+1. `raw`는 모델 출력 원본이고 `vectors`는 칸별 청크의 임베딩(1024차원, 최대 5개)이다. 서버가 `raw`를 본문과 대조해 다시 정리하므로(본문에 없는 문장은 비운다, 4.7과 같은 규칙) 람다가 보낸 값을 그대로 믿지 않는다. 정리한 청크 수와 임베딩 수가 다르면 400 `INVALID_REQUEST`다.
+2. 실패했거나 5분 넘게 분석 중인 기사는 다시 접수된다(4.7과 같은 규칙). SQS가 다시 준 메시지가 이 경로로 재시도된다.
+3. `latencyMs`는 람다가 잰 추출과 임베딩 시간이다.
+
 ## 5. 판정·enum 계약
 
 ### 5.1 tier·loweredReason 결정 규칙
@@ -2339,3 +2356,4 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | 2026-12-18 | 묶기와 빼기 기록(`signal_cluster_edits`)과 판정 품질의 `clustering` 추가. 기사 넣기에 nginx 분당 5회 제한(IP, 토큰 각각) | 이주한 |
 | 2026-12-18 | 관리자 적재 현황 `GET /admin/ingest` 추가(`signal_ingests`) | 이주한 |
 | 2026-12-18 | 피드 카드를 도메인별로 나눔: 카드(4.5, 4.6)에서 `chunks`·`procurement`·`department`·`priceRange`·`owner`·`commentCount`·`watchPoints`·`similarCases`를 빼고 `organizationId`·`articleDepartment`를 추가, 묶음 조회 8개(4.39) 추가, 부서 고쳐 적기(4.10) 응답을 `{signalId, name, phone}`으로 변경. 운영에서 스웨거를 끔 | 이주한 |
+| 2026-12-18 | 내부 적재 API(4.40) 추가: 수집 람다와 적재 람다가 nginx를 거쳐 부른다. 기사 넣기(4.7)의 중복 확인을 원문 수집보다 앞으로 옮김 | 이주한 |
