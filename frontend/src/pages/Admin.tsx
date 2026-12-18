@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, api, query } from "../api";
 import { INQUIRY_STATUS, INQUIRY_TYPE, RULE_ERROR, dateTime, krw, percent } from "../labels";
-import type { Evaluation, Impact, InquiryDetail, InquiryItem, Overview, Page, Ratio, Reps, RuleErrors } from "../types";
+import type { Evaluation, Impact, Ingest, InquiryDetail, InquiryItem, Overview, Page, Ratio, Reps, RuleErrors } from "../types";
 import { Dot, LoadState, Pager, messageOf, useLoad } from "../ui";
 
 type Range = { from: string; to: string };
@@ -32,11 +32,12 @@ function Dashboard({ range }: { range: Range }) {
         api<Impact>("GET", `/admin/impact${period}`),
         api<Evaluation>("GET", `/admin/evaluation${period}`),
         api<RuleErrors>("GET", `/admin/evaluation/errors${query({ ...range, size: 10 })}`),
+        api<Ingest>("GET", "/admin/ingest"),
       ]),
     [period],
   );
   if (!data) return <LoadState error={error} loading={loading} onRetry={reload} />;
-  const [overview, reps, impact, evaluation, errors] = data;
+  const [overview, reps, impact, evaluation, errors, ingest] = data;
   const maxDays = Math.max(1, ...reps.rows.flatMap((row) => [row.medianDaysToClaim ?? 0, row.medianDaysToClose ?? 0]));
   const run = evaluation.similarity.runs[0];
   const monthMax = Math.max(1, ...impact.revenue.byMonth.map((month) => month.contractAmountKrw));
@@ -115,6 +116,38 @@ function Dashboard({ range }: { range: Range }) {
             <p className="caption">
               데이터셋 {evaluation.dataset.total}건: 발주 {evaluation.dataset.byLabel.positive}, 미발주 {evaluation.dataset.byLabel.negative}, 무관 {evaluation.dataset.byLabel.irrelevant}. 영업 결과로 추가된 행 {evaluation.dataset.fedBackRows}건
             </p>
+          </section>
+          <section className="panel stack">
+            <h2>기사 적재</h2>
+            <p className="caption">최근 {ingest.windowHours}시간 기준. 뉴스 수집은 30분마다 돕니다</p>
+            <dl className="chunks" style={{ borderTop: 0, paddingTop: 0, gridTemplateColumns: "1fr auto" }}>
+              <dt>적재한 기사</dt>
+              <dd>{ingest.succeededCount}건</dd>
+              <dt>30분당 평균</dt>
+              <dd>{ingest.perHalfHour}건</dd>
+              <dt>한 건에 걸린 시간(평균)</dt>
+              <dd>{ingest.avgLatencyMs === null ? "기록 없음" : `${(ingest.avgLatencyMs / 1000).toFixed(1)}초`}</dd>
+              <dt>실패한 채 남은 기사</dt>
+              <dd>{ingest.failures.length}건</dd>
+            </dl>
+            <h3>최근 적재</h3>
+            {ingest.recent.length === 0 && <p className="caption">아직 기록이 없습니다</p>}
+            {ingest.recent.map((row) => (
+              <p key={row.signalId} className="caption">
+                {dateTime(row.finishedAt)}, {row.latencyMs === null ? "" : `${(row.latencyMs / 1000).toFixed(1)}초, `}
+                {row.title}
+              </p>
+            ))}
+            <h3>실패한 기사</h3>
+            {ingest.failures.length === 0 && <p className="caption">실패한 기사가 없습니다</p>}
+            {ingest.failures.map((row) => (
+              <p key={row.signalId} className="caption">
+                {dateTime(row.failedAt)}, {row.reason ?? "사유 기록 없음"}, {row.attemptCount}번 시도,{" "}
+                <a href={row.articleUrl} target="_blank" rel="noreferrer">
+                  {row.title}
+                </a>
+              </p>
+            ))}
           </section>
           <section className="panel stack">
             <h2>효과 지표</h2>

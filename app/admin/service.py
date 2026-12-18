@@ -13,6 +13,9 @@ from app.admin.schemas import (
     InquiryListItemOut,
     AssumptionsOut,
     ClusteringOut,
+    IngestFailureOut,
+    IngestOut,
+    IngestRecentOut,
     DatasetOut,
     EvaluationOut,
     FacilityRevenueOut,
@@ -44,18 +47,18 @@ from app.admin.schemas import (
     TopicLabelCountsOut,
 )
 from app.auth import repository as auth_repository
+from app.bids.enums import ProcurementStatus
+from app.cases.models import SignalEval
 from app.core import clock
 from app.core.config import get_settings
-from app.core.exceptions import VersionConflictError
-from app.bids.enums import ProcurementStatus
-from app.core.schemas import ListData, PageOut, UserRefOut
+from app.core.schemas import ListData, PageOut, UserRefOut, total_pages
 from app.deals.enums import DealStage
 from app.inquiries import repository as inquiries_repository
 from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.models import Inquiry
 from app.signals import utils as signals_utils
 from app.signals.enums import ClusterAction, EvalLabel, LabelSource, LoweredReason, NegReason, Tier, TopicType
-from app.signals.models import Signal, SignalEval
+from app.signals.models import Signal
 
 
 async def list_inquiries(
@@ -78,7 +81,7 @@ async def list_inquiries(
             for inquiry, author_name in rows
         ],
         page=PageOut(
-            page=page, size=size, total_items=total_items, total_pages=signals_utils.total_pages(total_items, size)
+            page=page, size=size, total_items=total_items, total_pages=total_pages(total_items, size)
         ),
     )
 
@@ -93,16 +96,15 @@ async def update_inquiry(
 ) -> InquiryDetailOut:
     """문의의 처리 상태와 내부 메모 고치기"""
     inquiry = await inquiries_repository.get_inquiry_for_update(session, inquiry_id)
-    if request.version != inquiry.version:
-        raise VersionConflictError(inquiry.version)
-    inquiry.version += 1
+
+    inquiry.start_edit(request.version)
+
     if request.status is not None and request.status != inquiry.status:
-        is_answered = request.status == InquiryStatus.ANSWERED
-        inquiry.status = request.status
-        inquiry.answered_at = clock.now_utc() if is_answered else None
-        inquiry.answered_by_id = admin_id if is_answered else None
+        inquiry.change_status(request.status, admin_id, clock.now_utc())
+
     if "admin_note" in request.model_fields_set:
-        inquiry.admin_note = request.admin_note or None
+        inquiry.set_admin_note(request.admin_note)
+
     await session.flush()
     return await _inquiry_out(session, inquiry)
 
@@ -179,6 +181,7 @@ def _first_judgment(signal: Signal, created_day: date) -> tuple[Tier, LoweredRea
     """올라온 당시에 가까운 판정, 맡은 건은 지정 직전 값"""
     if signal.deal is not None and signal.deal.claimed_tier is not None:
         return signal.deal.claimed_tier, signal.deal.claimed_lowered_reason
+
     judgment = signal.judge_tier(created_day, get_settings().now_window_months)
     return judgment.tier, judgment.lowered_reason
 
@@ -187,8 +190,10 @@ def resolve_period(first_day: date | None, last_day: date | None) -> tuple[date,
     """빈 쪽을 기본 90일로 채우고 순서 확인"""
     last = last_day or clock.today_kst()
     first = first_day or last - timedelta(days=_DEFAULT_PERIOD_DAYS - 1)
+
     if first > last:
         raise InvalidPeriodError()
+
     return first, last
 
 
@@ -304,7 +309,7 @@ async def list_rep_deals(session: AsyncSession, user_id: UUID, page: int, size: 
             for deal, _, signal, analysis, notice_date, result in facts
         ],
         page=PageOut(
-            page=page, size=size, total_items=total_items, total_pages=signals_utils.total_pages(total_items, size)
+            page=page, size=size, total_items=total_items, total_pages=total_pages(total_items, size)
         ),
     )
 
@@ -358,6 +363,9 @@ async def get_impact(session: AsyncSession, first_day: date | None, last_day: da
     )
 
 
+_INGEST_WINDOW_HOURS = 24
+_INGEST_FAILURE_LIMIT = 20
+_INGEST_RECENT_LIMIT = 2
 _SIMILARITY_RUN_LIMIT = 10
 
 
@@ -504,6 +512,32 @@ async def list_rule_errors(
             for error in errors[(page - 1) * size : page * size]
         ],
         page=PageOut(
-            page=page, size=size, total_items=len(errors), total_pages=signals_utils.total_pages(len(errors), size)
+            page=page, size=size, total_items=len(errors), total_pages=total_pages(len(errors), size)
         ),
+    )
+
+
+async def get_ingest(session: AsyncSession) -> IngestOut:
+    """실패 기사와 최근 적재량, 걸린 시간"""
+    count, average = await repository.get_ingest_stats(session, clock.now_utc() - timedelta(hours=_INGEST_WINDOW_HOURS))
+    return IngestOut(
+        window_hours=_INGEST_WINDOW_HOURS,
+        succeeded_count=count,
+        per_half_hour=round(count / (_INGEST_WINDOW_HOURS * 2), 2),
+        avg_latency_ms=round(average) if average is not None else None,
+        failures=[
+            IngestFailureOut(
+                signal_id=signal.id,
+                title=signal.title,
+                article_url=signal.article_url,
+                reason=ingest.error_reason if ingest else None,
+                attempt_count=ingest.attempt_count if ingest else 0,
+                failed_at=ingest.finished_at if ingest else signal.updated_at,
+            )
+            for signal, ingest in await repository.list_failed_ingests(session, _INGEST_FAILURE_LIMIT)
+        ],
+        recent=[
+            IngestRecentOut(signal_id=signal.id, title=signal.title, latency_ms=ingest.latency_ms, finished_at=ingest.finished_at)
+            for signal, ingest in await repository.list_recent_ingests(session, _INGEST_RECENT_LIMIT)
+        ],
     )

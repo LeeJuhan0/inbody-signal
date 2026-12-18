@@ -43,8 +43,10 @@ async def fetch(url: str) -> Article:
     except (httpx2.HTTPError, OSError, ValueError) as error:
         raise ArticleFetchError(str(error)) from error
     article = await asyncio.to_thread(parse, html)
+
     if not article.title or len(article.body) < _MIN_BODY_CHARS:
         raise ArticleFetchError("본문이 너무 짧음")
+
     return article
 
 
@@ -69,20 +71,26 @@ async def _download(url: str) -> str:
     async with httpx2.AsyncClient(timeout=_TIMEOUT_SECONDS, headers={"User-Agent": _USER_AGENT}) as client:
         for _ in range(_MAX_REDIRECTS + 1):
             status_code, headers, content = await _get(client, url)
+
             if status_code in (301, 302, 303, 307, 308) and "location" in headers:
                 url = urljoin(url, headers["location"])
                 continue
+
             if status_code != 200:
                 raise ValueError(f"응답 코드 {status_code}")
+
             return _decode(headers.get("content-type", ""), content)
+
     raise ValueError("리다이렉트가 너무 많음")
 
 
 async def _get(client: httpx2.AsyncClient, url: str) -> tuple[int, httpx2.Headers, bytes]:
     """검사한 공인 IP 로만 연결해 응답 받기"""
     parts = urlsplit(url)
+
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("http(s) 주소가 아님")
+
     port = parts.port or (443 if parts.scheme == "https" else 80)
     address = await _public_address(parts.hostname, port)
     host = f"[{address}]" if ":" in address else address
@@ -97,8 +105,10 @@ async def _get(client: httpx2.AsyncClient, url: str) -> tuple[int, httpx2.Header
         chunks: list[bytes] = []
         async for chunk in response.aiter_bytes():
             chunks.append(chunk)
+
             if sum(len(piece) for piece in chunks) > _MAX_BYTES:
                 raise ValueError("응답이 너무 큼")
+
         return response.status_code, response.headers, b"".join(chunks)
     finally:
         await response.aclose()
@@ -108,8 +118,10 @@ async def _public_address(hostname: str, port: int) -> str:
     """호스트가 공인 IP 로만 풀릴 때 그 주소"""
     infos = await asyncio.get_running_loop().getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
     addresses = [str(info[4][0]) for info in infos]
+
     if not addresses or not all(ipaddress.ip_address(address).is_global for address in addresses):
         raise ValueError("내부 주소로는 연결하지 않음")
+
     return addresses[0]
 
 
@@ -146,6 +158,7 @@ class _ArticleParser(HTMLParser):
         values = dict(attrs)
         key = values.get("property") or values.get("name")
         content = values.get("content")
+
         if tag == "meta" and key and content:
             self.meta.setdefault(key, content)
         elif tag in _SKIPPED_TAGS:

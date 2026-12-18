@@ -160,6 +160,15 @@ export type Impact = {
   screening: { loweredCount: number; estimatedMinutesSaved: number; formula: string; assumptions: { minutesPerArticle: number } };
   revenue: { wonCount: number; contractAmountKrw: number; byMonth: { month: string; wonCount: number; contractAmountKrw: number }[] };
 };
+export type Ingest = {
+  windowHours: number;
+  succeededCount: number;
+  perHalfHour: number;
+  avgLatencyMs: number | null;
+  failures: { signalId: string; title: string; articleUrl: string; reason: string | null; attemptCount: number; failedAt: string }[];
+  recent: { signalId: string; title: string; latencyMs: number | null; finishedAt: string }[];
+};
+
 export type Evaluation = {
   sampleSize: number;
   lowSample: boolean;

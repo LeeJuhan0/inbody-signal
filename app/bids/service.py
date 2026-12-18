@@ -2,16 +2,14 @@ import asyncio
 from collections.abc import Mapping
 from datetime import date
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from uuid import UUID
 
 from app.bids import repository, utils
 from app.bids.models import BidNotice
 from app.clients import g2b
 from app.organizations import repository as organizations_repository
-from app.signals import repository as signals_repository
 
 
 async def import_research_notices(session: AsyncSession, rows: list[Mapping[str, Any]]) -> int:
@@ -52,10 +50,9 @@ async def save_notices(session: AsyncSession, rows: list[dict[str, Any]]) -> int
     return await repository.save_new_notices(session, new_rows)
 
 
-async def match_signals(session: AsyncSession, signal_id: UUID | None = None) -> int:
-    """기사 한 건이나 전체를 수집해 둔 공고와 대조"""
+async def match_signals(session: AsyncSession, signals: list[tuple[UUID, str | None, str | None, str, date]]) -> int:
+    """받은 기사들을 수집해 둔 공고와 대조"""
     notices = await repository.list_notice_keys(session)
-    signals = await signals_repository.list_match_inputs(session, signal_id)
     results = await asyncio.to_thread(_match_all, signals, notices)
     for matched_id, matches in results:
         await repository.replace_matches(session, matched_id, matches, utils.summarize(matches))

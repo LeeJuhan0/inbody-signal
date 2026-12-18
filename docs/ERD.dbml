@@ -285,6 +285,21 @@ Table signal_overrides {
   Note: '행이 있으면 규칙보다 먼저 이 단계로 판정한다. 되돌리면 지운다'
 }
 
+Table signal_ingests {
+  signal_id uuid [pk, ref: - signals.id, note: '적재한 기사']
+  attempt_count int [not null, default: 0, note: '분석을 시도한 횟수']
+  error_reason varchar(200) [note: '마지막 시도의 실패 사유 성공이면 비움']
+  latency_ms int [note: '마지막 성공에 걸린 시간 밀리초']
+  finished_at timestamptz [not null, note: '마지막 시도가 끝난 시각']
+  created_at timestamptz [not null, note: '생성 시각']
+  updated_at timestamptz [not null, note: '수정 시각']
+
+  indexes {
+    finished_at
+  }
+  Note: '기사별 적재 시도 횟수와 마지막 결과'
+}
+
 Table signal_cluster_edits {
   id uuid [pk, note: '기본키 시간순 UUID v7']
   signal_id uuid [not null, ref: > signals.id, note: '묶이거나 빠진 기사']

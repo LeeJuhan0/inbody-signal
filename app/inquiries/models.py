@@ -5,6 +5,7 @@ from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core import ids
+from app.core.exceptions import VersionConflictError
 from app.core.orm import Base, enum_type
 from app.inquiries.enums import InquiryStatus, InquiryType
 
@@ -25,3 +26,22 @@ class Inquiry(Base):
     answered_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+
+    def start_edit(self, version: int) -> None:
+        """버전을 확인하고 올림"""
+        if version != self.version:
+            raise VersionConflictError(self.version)
+
+        self.version += 1
+
+    def change_status(self, status: InquiryStatus, admin_id: UUID, now: datetime) -> None:
+        """처리 상태 변경, 답변 완료일 때만 처리자와 시각 기록"""
+        is_answered = status == InquiryStatus.ANSWERED
+        self.status = status
+        self.answered_at = now if is_answered else None
+        self.answered_by_id = admin_id if is_answered else None
+
+    def set_admin_note(self, admin_note: str | None) -> None:
+        """관리자 메모 기록"""
+        self.admin_note = admin_note or None
+

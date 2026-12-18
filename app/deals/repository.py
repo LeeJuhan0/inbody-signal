@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from app.auth.models import User
-from app.deals.exceptions import DealNotFoundError
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
+from app.deals.exceptions import DealNotFoundError
 from app.deals.models import Deal, DealResult, DealStageHistory
 from app.signals.enums import LoweredReason, Tier
 from app.signals.models import Signal, SignalAnalysis
@@ -17,7 +17,7 @@ type DealRow = tuple[Deal, Signal, SignalAnalysis | None]
 
 async def save_deal(
     session: AsyncSession,
-    signal_id: UUID,
+    signal: Signal,
     owner: User,
     claimed_at: datetime,
     claimed_tier: Tier,
@@ -25,7 +25,7 @@ async def save_deal(
 ) -> Deal:
     """첫 단계의 영업 건과 단계 진입 기록 저장"""
     deal = Deal(
-        signal_id=signal_id,
+        signal=signal,
         owner=owner,
         stage=DealStage.ASSIGNED,
         stage_changed_at=claimed_at,
@@ -48,8 +48,10 @@ def save_stage_history(session: AsyncSession, deal: Deal, changed_by_id: UUID) -
 async def get_deal_for_update(session: AsyncSession, deal_id: UUID) -> Deal:
     """영업 건 잠금 조회, 없으면 예외"""
     deal = (await session.scalars(select(Deal).where(Deal.id == deal_id).with_for_update())).one_or_none()
+
     if deal is None:
         raise DealNotFoundError()
+
     return deal
 
 
@@ -66,13 +68,7 @@ async def save_result(
 ) -> DealResult:
     """영업 건의 결과를 새로 넣거나 덮어쓰기"""
     result = await session.get(DealResult, deal_id) or DealResult(deal_id=deal_id)
-    result.inbody_won = inbody_won
-    result.org_purchased = org_purchased
-    result.purchase_route = purchase_route
-    result.bid_notice_no = bid_notice_no
-    result.contract_amount_krw = contract_amount_krw
-    result.note = note
-    result.updated_at = recorded_at
+    result.record(inbody_won, org_purchased, purchase_route, bid_notice_no, contract_amount_krw, note, recorded_at)
     session.add(result)
     await session.flush()
     return result
@@ -84,10 +80,13 @@ def _with_filters[T: tuple](
     """담당자, 단계, 종결 여부 조건 붙이기"""
     if owner_id is not None:
         statement = statement.where(Deal.owner_id == owner_id)
+
     if stage is not None:
         statement = statement.where(Deal.stage == stage)
+
     if is_closed is True:
         statement = statement.where(Deal.stage == DealStage.CLOSED)
+
     if is_closed is False:
         statement = statement.where(Deal.stage != DealStage.CLOSED)
     return statement
@@ -126,8 +125,10 @@ async def count_deals(session: AsyncSession, owner_id: UUID | None, stage: DealS
 async def get_deal_row(session: AsyncSession, deal_id: UUID) -> DealRow:
     """영업 건 한 건과 원 기사, 없으면 예외"""
     row = (await session.execute(_deal_rows().where(Deal.id == deal_id))).one_or_none()
+
     if row is None:
         raise DealNotFoundError()
+
     return row[0], row[1], row[2]
 
 

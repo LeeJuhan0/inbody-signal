@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import update
 
 from app.core import clock
-from app.signals.models import SignalEval
+from app.cases.models import SignalEval
 from scripts import import_research_dataset
 from tests import database
 

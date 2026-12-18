@@ -7,8 +7,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from app.bids import service as bids_service
+from app.cases import service as cases_service
 from app.clients import postgres
-from app.signals import service as signals_service
 
 _DATA_DIR = Path(__file__).resolve().parent.parent / "research" / "data"
 
@@ -30,7 +30,7 @@ async def main() -> None:
 
     async with postgres.transaction() as session:
         notice_count = await bids_service.import_research_notices(session, source.execute("SELECT * FROM bid_notice").fetchall())
-        eval_count = await signals_service.import_research_evals(
+        eval_count = await cases_service.import_research_evals(
             session, source.execute("SELECT * FROM signal_eval").fetchall(), chunks, embeddings
         )
     sys.stdout.write(f"입찰공고 {notice_count}건, 평가 데이터 {eval_count}건을 옮겼습니다.\n")

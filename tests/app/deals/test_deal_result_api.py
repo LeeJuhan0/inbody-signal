@@ -7,7 +7,8 @@ from sqlalchemy import func, select
 from app.deals.enums import DealStage, PurchaseRoute
 from app.deals.models import DealStageHistory
 from app.signals.enums import EvalLabel, LabelSource, Tier
-from app.signals.models import SignalChunk, SignalEval, SignalSimilarCase
+from app.cases.models import SignalSimilarCase
+from app.cases.models import SignalChunk, SignalEval
 from tests.app.deals.test_claim_api import _headers_of, _user_id_of
 from tests.app.deals.test_deal_read_api import _deal_id_of
 from tests import database

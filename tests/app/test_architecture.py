@@ -9,7 +9,18 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
-_DOMAINS = {"auth", "signals", "bids", "organizations", "deals", "inquiries", "admin"}
+_DOMAINS = {"auth", "cases", "comments", "signals", "bids", "organizations", "deals", "inquiries", "admin"}
+_DOMAIN_LEVELS = {
+    "auth": 0,
+    "organizations": 0,
+    "comments": 1,
+    "inquiries": 1,
+    "bids": 1,
+    "cases": 2,
+    "signals": 3,
+    "deals": 4,
+    "admin": 5,
+}
 _LAYERS = {"router", "schemas", "service", "repository", "utils", "enums", "models", "exceptions"}
 _FORBIDDEN_LAYERS = {
     "router": {"repository", "models"},
@@ -127,6 +138,24 @@ def _layer_direction(module: _Module) -> list[str]:
             found.append(f"{module.name}:{node.lineno} {module.layer} 가 clients 를 가져옴")
         if module.layer and package in _DOMAINS and layers & _FORBIDDEN_LAYERS[module.layer]:
             found.append(f"{module.name}:{node.lineno} {module.layer} 가 {sorted(layers)} 를 가져옴")
+    return found
+
+
+def _domain_direction(module: _Module) -> list[str]:
+    """도메인은 자기보다 아래 단계의 도메인만 가져온다, enums 는 예외"""
+    if module.package not in _DOMAIN_LEVELS:
+        return []
+
+    found = []
+    for target, _, node in _imported(module):
+        parts = target.split(".")
+        package = parts[1] if parts[0] == "app" and len(parts) > 1 else ""
+
+        if package not in _DOMAIN_LEVELS or package == module.package or "enums" in parts[2:3]:
+            continue
+
+        if _DOMAIN_LEVELS[package] >= _DOMAIN_LEVELS[module.package]:
+            found.append(f"{module.name}:{node.lineno} {module.package} 는 {package} 를 가져올 수 없다")
     return found
 
 
@@ -267,8 +296,33 @@ def _test_names(module: _Module) -> list[str]:
     return found
 
 
+def _root_name(node: ast.expr) -> str:
+    """점으로 이어진 표현식의 맨 앞 이름"""
+    while isinstance(node, ast.Attribute | ast.Subscript):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else ""
+
+
+def _state_changes(module: _Module) -> list[str]:
+    """엔티티 메서드 밖에서 객체의 값을 바꾸는 대입"""
+    if not module.layer:
+        return []
+
+    found = []
+    for node in ast.walk(module.tree):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AugAssign | ast.AnnAssign) else []
+        for target in targets:
+            if isinstance(target, ast.Attribute) and not (module.layer == "models" and _root_name(target) == "self"):
+                found.append(f"{module.name}:{node.lineno} 상태 변경은 엔티티의 메서드에서만 한다")
+        is_setattr = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "setattr"
+        if is_setattr and not (module.layer == "models" and _root_name(node.args[0]) == "self"):
+            found.append(f"{module.name}:{node.lineno} setattr 는 엔티티의 메서드에서 self 에만 쓴다")
+    return found
+
+
 _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _layer_direction,
+    _domain_direction,
     _import_style,
     _third_party,
     _forbidden_calls,
@@ -276,6 +330,7 @@ _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _naming,
     _docstrings,
     _type_hints,
+    _state_changes,
 ]
 
 _BAD_SAMPLES = [
@@ -287,6 +342,10 @@ _BAD_SAMPLES = [
     (_layer_direction, "scripts/collect_bids.py", "from app.clients import g2b\n"),
     (_layer_direction, "app/signals/service.py", "from app.clients import postgres\n"),
     (_layer_direction, "app/signals/enums.py", "from app.signals import models\n"),
+    (_domain_direction, "app/signals/models.py", "from app.deals.models import Deal\n"),
+    (_domain_direction, "app/bids/service.py", "from app.signals import repository as signals_repository\n"),
+    (_domain_direction, "app/comments/service.py", "from app.signals import repository as signals_repository\n"),
+    (_domain_direction, "app/cases/repository.py", "from app.signals.models import Signal\n"),
     (_import_style, "app/signals/service.py", "import os, sys\n"),
     (_import_style, "app/signals/service.py", "from . import repository\n"),
     (_import_style, "app/signals/service.py", "from app.signals.repository import *\n"),
@@ -313,6 +372,10 @@ _BAD_SAMPLES = [
     (_docstrings, "app/signals/utils.py", 'def f() -> int:\n    """설명\n\n    Args: 없음\n    """\n    return 1\n'),
     (_type_hints, "app/signals/utils.py", "def f(x) -> int:\n    return 1\n"),
     (_type_hints, "app/signals/utils.py", "def f(x: int):\n    return 1\n"),
+    (_state_changes, "app/deals/service.py", "def f(deal: object) -> None:\n    deal.stage = 1\n"),
+    (_state_changes, "app/deals/repository.py", "def f(deal: object) -> None:\n    deal.version += 1\n"),
+    (_state_changes, "app/deals/service.py", "def f(deal: object) -> None:\n    setattr(deal, 'stage', 1)\n"),
+    (_state_changes, "app/deals/models.py", "class Deal(Base):\n    def f(self, other: object) -> None:\n        other.stage = 1\n"),
     (_test_names, "tests/app/signals/test_utils.py", "def test_tier_now() -> None:\n    pass\n"),
     (_test_names, "tests/nowhere/test_utils.py", "def test_단계_판정() -> None:\n    pass\n"),
 ]

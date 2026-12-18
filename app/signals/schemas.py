@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -6,7 +6,7 @@ from pydantic import StringConstraints, model_validator
 
 from app.bids.enums import ProcurementStatus
 from app.core.schemas import CamelModel, CamelValue, ListData, UserRefOut
-from app.signals.enums import AnalysisStatus, CaseOutcome, LoweredReason, Tier, TopicType, WatchPointType, WinnerType
+from app.signals.enums import AnalysisStatus, CaseOutcome, LoweredReason, Tier, TopicType, WatchPointType
 
 
 class TierCountsOut(CamelModel):
@@ -120,22 +120,6 @@ class FeedData(ListData[SignalCardOut]):
     counts: TierCountsOut
 
 
-class CommentRequest(CamelModel):
-    """댓글 등록 요청"""
-
-    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
-
-
-class CommentOut(CamelModel):
-    """댓글 한 개와 내 것 여부"""
-
-    comment_id: UUID
-    author: UserRefOut
-    content: str
-    created_at: datetime
-    mine: bool
-
-
 class RestoreOut(CamelModel):
     """되돌린 뒤 다시 판정한 단계"""
 
@@ -189,41 +173,6 @@ class SignalDetailOut(SignalCardOut):
     similar_cases: list[SimilarCaseOut]
 
 
-class HighlightOut(CamelModel):
-    """본문에서 강조할 칸의 위치"""
-
-    slot: str
-    start: int
-    end: int
-
-
-class CaseResultOut(CamelModel):
-    """사례의 공고와 수주 결과"""
-
-    notice_no: str
-    notice_title: str | None
-    notice_date: date | None
-    budget_krw: int | None
-    winner_type: Annotated[WinnerType, CamelValue] | None
-
-
-class CaseOut(CamelModel):
-    """참고 사례 한 건의 본문과 결과"""
-
-    case_id: UUID
-    title: str
-    publisher: str | None
-    published_at: date
-    org_name: str
-    facility_type: str | None
-    outcome: Annotated[CaseOutcome, CamelValue]
-    article_url: str
-    body: str | None
-    highlights: list[HighlightOut]
-    result: CaseResultOut | None
-    notes: list[str]
-
-
 class SignalSubmitRequest(CamelModel):
     """기사 넣기 요청, 주소와 선택 입력"""
 
@@ -236,6 +185,7 @@ class SignalSubmitRequest(CamelModel):
         """제목과 본문이 함께 왔는지 확인"""
         if (self.title is None) != (self.body is None):
             raise ValueError("title 과 body 는 함께 보내야 합니다")
+
         return self
 
 

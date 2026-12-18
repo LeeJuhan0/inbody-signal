@@ -1,3 +1,4 @@
+import time
 import logging
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -7,8 +8,8 @@ import jwt
 from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import service as auth_service
 from app.auth import utils
+from app.auth import service as auth_service
 from app.auth.exceptions import OriginNotAllowedError
 from app.bids import service as bids_service
 from app.clients import postgres
@@ -39,6 +40,7 @@ def verify_origin(origin: str | None = Header(default=None)) -> None:
     """쿠키로 식별하는 API의 Origin 검사"""
     if not utils.is_origin_allowed(origin, get_settings().allowed_origins):
         raise OriginNotAllowedError()
+
     return None
 
 
@@ -46,6 +48,7 @@ def get_current_user_id(authorization: str | None = Header(default=None)) -> UUI
     """Bearer Access 토큰 검증 후 사용자 id"""
     if authorization is None or not authorization.startswith(_BEARER_PREFIX):
         raise UnauthorizedError()
+
     try:
         return utils.read_access_token_subject(authorization.removeprefix(_BEARER_PREFIX), get_settings().jwt_public_key)
     except jwt.ExpiredSignatureError as error:
@@ -61,6 +64,7 @@ async def get_admin_user_id(session: DbSession, user_id: UUID = Depends(get_curr
 
 async def analyze_signal(signal_id: UUID, published_at_known: bool) -> None:
     """응답 뒤에 기사 분석을 돌리고 성패 기록"""
+    started = time.monotonic()
     try:
         async with postgres.transaction() as session:
             title, body, _, published_at = await signals_service.read_submitted(session, signal_id)
@@ -71,8 +75,10 @@ async def analyze_signal(signal_id: UUID, published_at_known: bool) -> None:
             await signals_service.save_analysis(
                 session, signal_id, values, chunks, vectors, None if published_at_known else extracted_date
             )
-            await bids_service.match_signals(session, signal_id)
-    except Exception:
+            await bids_service.match_signals(session, await signals_service.list_match_inputs(session, signal_id))
+            await signals_service.record_ingest(session, signal_id, int((time.monotonic() - started) * 1000), None)
+    except Exception as error:
         _logger.exception("기사 분석 실패 signal_id=%s", signal_id)
         async with postgres.transaction() as session:
             await signals_service.fail_analysis(session, signal_id)
+            await signals_service.record_ingest(session, signal_id, None, type(error).__name__)

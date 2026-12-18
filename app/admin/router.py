@@ -8,6 +8,7 @@ from app import deps
 from app.admin import service
 from app.admin.schemas import (
     EvaluationOut,
+    IngestOut,
     ImpactOut,
     InquiryDetailOut,
     InquiryListItemOut,
@@ -113,6 +114,12 @@ async def get_evaluation(
 ) -> ApiResponse[EvaluationOut]:
     """판정 품질 지표"""
     return ApiResponse(trace_id=trace_id, data=await service.get_evaluation(session, first_day, last_day))
+
+
+@router.get("/ingest", response_model=ApiResponse[IngestOut])
+async def get_ingest(session: deps.DbSession, trace_id: str = Depends(deps.get_trace_id)) -> ApiResponse[IngestOut]:
+    """기사 적재 현황"""
+    return ApiResponse(trace_id=trace_id, data=await service.get_ingest(session))
 
 
 @router.get("/evaluation/errors", response_model=ApiResponse[RuleErrorsOut])

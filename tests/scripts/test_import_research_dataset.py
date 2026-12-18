@@ -6,8 +6,8 @@ from sqlalchemy import func, select
 
 from app.bids.models import BidNotice
 from app.signals.enums import EvalLabel, LabelSource, NegReason
-from app.signals import service as signals_service
-from app.signals.models import SignalChunk, SignalEval
+from app.cases import service as cases_service
+from app.cases.models import SignalChunk, SignalEval
 from scripts import import_research_dataset
 from tests import database
 
@@ -42,7 +42,7 @@ def test_옮긴_사례는_사례_상세에서_매체가_보인다(monkeypatch: p
     _run(monkeypatch)
     with database.transaction() as session:
         case_id = session.scalars(select(SignalEval.id).where(SignalEval.bid_notice_no == "R25BK00843097-000")).one()
-    data = database.call(signals_service.get_case, case_id).model_dump(mode="json", by_alias=True)
+    data = database.call(cases_service.get_case, case_id).model_dump(mode="json", by_alias=True)
 
     assert (data["publisher"], data["outcome"], data["body"]) == ("쿠키뉴스", "ordered", None)
     assert data["result"]["winnerType"] == "inbody"

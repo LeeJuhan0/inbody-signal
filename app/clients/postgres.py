@@ -13,8 +13,10 @@ from app.core.exceptions import DomainError
 def _engine() -> AsyncEngine:
     """PostgreSQL 비동기 엔진 전역 싱글턴"""
     settings = get_settings()
+
     if settings.database_pool_size == 0:
         return create_async_engine(settings.database_url, poolclass=NullPool)
+
     return create_async_engine(settings.database_url, pool_pre_ping=True, pool_size=settings.database_pool_size)
 
 
@@ -46,6 +48,7 @@ async def _finish(session: AsyncSession, keeps_changes: bool) -> None:
     if keeps_changes:
         await session.commit()
         return None
+
     await session.rollback()
     return None
 

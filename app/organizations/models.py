@@ -40,3 +40,10 @@ class OrganizationDepartment(Base):
     dept_phone: Mapped[str | None] = mapped_column(String(30))
     source_bid_notice_no: Mapped[str | None] = mapped_column(ForeignKey("bid_notices.bid_notice_no"))
     updated_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    def fill(self, name: str | None, phone: str | None, user_id: UUID) -> None:
+        """담당자가 적은 부서 이름과 전화, 적은 사람 기록"""
+        self.dept_name = name
+        self.dept_phone = phone
+        self.updated_by_id = user_id
+

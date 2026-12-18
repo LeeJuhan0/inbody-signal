@@ -84,6 +84,7 @@ class MeetingRequest(CamelModel):
         """잡힌 미팅에만 일시가 있는지 확인"""
         if self.scheduled != (self.at is not None):
             raise ValueError("scheduled 와 at 이 맞지 않습니다")
+
         return self
 
 
@@ -99,6 +100,7 @@ class ContactRequest(CamelModel):
         """이메일과 전화 중 하나 이상 확인"""
         if self.email is None and self.phone is None:
             raise ValueError("email 과 phone 중 하나는 있어야 합니다")
+
         return self
 
 
@@ -117,6 +119,7 @@ class DealUpdateRequest(CamelModel):
         """종결은 결과 기록으로만 가능"""
         if stage == DealStage.CLOSED:
             raise ValueError("closed 로는 바꿀 수 없습니다")
+
         return stage
 
 
@@ -135,14 +138,19 @@ class ResultRequest(CamelModel):
     def _check_combination(self) -> Self:
         """수주, 구매 여부, 구매 경로, 금액의 조합 확인"""
         has_route = self.purchase_route != PurchaseRoute.NONE
+
         if self.inbody_won and self.org_purchased != OrgPurchased.YES:
             raise ValueError("수주했으면 기관이 구매한 것이어야 합니다")
+
         if self.org_purchased == OrgPurchased.NO and has_route:
             raise ValueError("구매하지 않았으면 구매 경로가 없어야 합니다")
+
         if self.org_purchased == OrgPurchased.YES and not has_route:
             raise ValueError("구매했으면 구매 경로가 있어야 합니다")
+
         if not self.inbody_won and self.contract_amount_krw is not None:
             raise ValueError("계약 금액은 수주했을 때만 받습니다")
+
         return self
 
 

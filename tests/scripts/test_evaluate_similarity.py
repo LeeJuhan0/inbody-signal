@@ -4,7 +4,7 @@ import sys
 import pytest
 from sqlalchemy import select
 
-from app.signals.models import SimEval
+from app.cases.models import SimEval
 from scripts import evaluate_similarity, import_research_dataset
 from tests import database
 
