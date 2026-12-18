@@ -9,7 +9,6 @@ from app.admin import service
 from app.core import clock
 from app.signals.enums import TopicType
 from app.signals.models import Signal
-from tests.app.deals.test_claim_api import _user_id_of
 from tests import database
 
 WON = {"inbodyWon": True, "orgPurchased": "yes", "purchaseRoute": "mall", "contractAmountKrw": 47000000}

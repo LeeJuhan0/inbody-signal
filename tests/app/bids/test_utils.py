@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.bids import utils
 from app.bids.enums import BidTiming, ProcurementStatus
-from app.signals import utils as signals_utils
+from app.cases import utils as cases_utils
 
 _SCHEMA = Path(__file__).resolve().parents[3] / "research" / "data" / "schema.sql"
 _NOTICES = [
@@ -25,7 +25,7 @@ def test_연구_데이터_79건의_조달_대조_결과가_연구_스크립트�
 
     different = []
     for row in source.execute("SELECT * FROM signal_eval"):
-        values = signals_utils.research_eval_values(row)
+        values = cases_utils.research_eval_values(row)
         matches = utils.match_notices(
             values["org_name"], values["facility_type"], values["article_title"], values["published_at"], notices
         )
