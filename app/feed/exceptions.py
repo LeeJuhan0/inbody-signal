@@ -81,3 +81,14 @@ class SignalAlreadyInTierError(DomainError):
             code="SIGNAL_ALREADY_IN_TIER",
             message="이미 그 단계에 있는 기사입니다.",
         )
+
+
+class AnalysisMismatchError(DomainError):
+    """청크 수와 임베딩 수가 다른 분석, 400"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_REQUEST",
+            message="청크와 임베딩의 수가 맞지 않습니다.",
+        )
