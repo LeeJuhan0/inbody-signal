@@ -23,6 +23,7 @@ services:
     ports: ["80:80", "443:443"]
     volumes:
       - ./certs:/etc/nginx/certs:ro
+      - ./acme:/var/www/acme:ro
 
 volumes:
   postgres-data:
