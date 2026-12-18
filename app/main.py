@@ -5,6 +5,8 @@ from fastapi import FastAPI, Request, Response
 
 from app.admin import router as admin_router
 from app.auth import router as auth_router
+from app.cases import router as cases_router
+from app.comments import router as comments_router
 from app.core import handlers, ids
 from app.core.schemas import CamelModel
 from app.deals import router as deals_router
@@ -37,6 +39,8 @@ def create_app() -> FastAPI:
     handlers.register(app)
     app.include_router(auth_router.router)
     app.include_router(signals_router.router)
+    app.include_router(comments_router.router)
+    app.include_router(cases_router.router)
     app.include_router(deals_router.router)
     app.include_router(inquiries_router.router)
     app.include_router(admin_router.router)
