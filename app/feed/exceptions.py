@@ -92,3 +92,12 @@ class AnalysisMismatchError(DomainError):
             code="INVALID_REQUEST",
             message="청크와 임베딩의 수가 맞지 않습니다.",
         )
+
+
+class SignalNotFoundError(DomainError):
+    """없는 기사, 404"""
+
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND, code="SIGNAL_NOT_FOUND", message="기사를 찾을 수 없습니다."
+        )

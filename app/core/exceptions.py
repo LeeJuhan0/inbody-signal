@@ -61,12 +61,3 @@ class NotFoundError(DomainError):
 
     def __init__(self):
         super().__init__(status_code=404, code="NOT_FOUND", message="요청한 경로를 찾을 수 없습니다.")
-
-
-class SignalNotFoundError(DomainError):
-    """없는 기사, 404"""
-
-    def __init__(self):
-        super().__init__(
-            status_code=status.HTTP_404_NOT_FOUND, code="SIGNAL_NOT_FOUND", message="기사를 찾을 수 없습니다."
-        )
