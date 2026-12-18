@@ -8,9 +8,9 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 REPO="${ACCOUNT}.dkr.ecr.ap-northeast-2.amazonaws.com/inbody-signal"
 PARAMS=/inbody-signal/prod
 CIDR=172.31.64.0/24
-SERVER_URL=https://inbodysignal.kro.kr
 TAGS="{Key=Project,Value=inbody-signal}"
 edge() { aws ec2 describe-instances --filters Name=tag:Name,Values=inbody-signal Name=instance-state-name,Values=running --query "Reservations[0].Instances[0].$1" --output text; }
+SERVER_URL="https://$(aws ssm get-parameter --with-decryption --name "$PARAMS/DOMAINS" --query Parameter.Value --output text | cut -d" " -f1)"
 EDGE=$(edge InstanceId) VPC=$(edge VpcId) EDGE_SG=$(edge 'SecurityGroups[0].GroupId') ENI=$(edge 'NetworkInterfaces[0].NetworkInterfaceId') AMI=$(edge ImageId) ZONE=$(edge Placement.AvailabilityZone)
 
 # 1. 프라이빗 서브넷. 나가는 길은 nginx 서버(NAT 겸직)다.
