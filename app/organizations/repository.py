@@ -39,17 +39,18 @@ async def save_user_department(
     return department
 
 
-async def get_or_create_organization(session: AsyncSession, name: str) -> UUID:
+async def get_or_create_organization(session: AsyncSession, name: str) -> Organization:
     """표기가 같은 기관을 찾고 없으면 만들기"""
     alias = utils.normalize_org_name(name)
-    known_id = await session.scalar(select(OrganizationAlias.organization_id).where(OrganizationAlias.alias == alias))
+    known = select(Organization).join(OrganizationAlias, OrganizationAlias.organization_id == Organization.id)
+    organization = (await session.scalars(known.where(OrganizationAlias.alias == alias))).one_or_none()
 
-    if known_id is not None:
-        return known_id
+    if organization is not None:
+        return organization
 
     await session.execute(insert(Organization).values(name=name).on_conflict_do_nothing(index_elements=["name"]))
-    organization_id = (await session.scalars(select(Organization.id).where(Organization.name == name))).one()
+    organization = (await session.scalars(select(Organization).where(Organization.name == name))).one()
     await session.execute(
-        insert(OrganizationAlias).values(alias=alias, organization_id=organization_id).on_conflict_do_nothing()
+        insert(OrganizationAlias).values(alias=alias, organization_id=organization.id).on_conflict_do_nothing()
     )
-    return organization_id
+    return organization

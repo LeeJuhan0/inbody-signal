@@ -362,6 +362,25 @@ def _repository_operations(module: _Module) -> list[str]:
     return found
 
 
+_ENTITY_RETURN = re.compile(r"^(None|int|bool|(?!UUID\b|Any\b)[A-Z]\w*( \| None)?|list\[(?!UUID\b|Any\b)[A-Z]\w*\])$")
+_RETURN_EXCEPTIONS = {"list_tier_facts", "get_tier_facts", "find_case_article", "list_eval_slot_similarities"}
+
+
+def _repository_returns(module: _Module) -> list[str]:
+    """repository 공개 함수의 엔티티 아닌 반환 타입"""
+    if module.layer != "repository":
+        return []
+
+    return [
+        f"{module.name}:{node.lineno} repository 는 엔티티, 엔티티 목록, int, bool, None 만 반환한다"
+        for node in module.tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and not node.name.startswith("_")
+        and node.name not in _RETURN_EXCEPTIONS
+        and not (node.returns and _ENTITY_RETURN.match(ast.unparse(node.returns)))
+    ]
+
+
 def _out_assembly(module: _Module) -> list[str]:
     """schemas 밖에서 응답 스키마를 키워드로 조립하는 호출"""
     if module.package not in _DOMAINS or module.layer == "schemas":
@@ -432,6 +451,7 @@ _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _aggregates,
     _context_calls,
     _repository_operations,
+    _repository_returns,
     _validators,
     _out_assembly,
 ]
@@ -484,6 +504,9 @@ _BAD_SAMPLES = [
     (_aggregates, "app/core/enums.py", "class Tier(StrEnum):\n    NOW = 'now'\n"),
     (_context_calls, "app/deals/service.py", "async def f() -> None:\n    await cases_repository.save_signal_eval(1)\n"),
     (_repository_operations, "app/feed/repository.py", "def f(keyword: str) -> str:\n    return keyword.strip()\n"),
+    (_repository_returns, "app/feed/repository.py", "def list_names() -> dict[UUID, str]:\n    return {}\n"),
+    (_repository_returns, "app/feed/repository.py", "def list_rows() -> list[tuple[Signal, str]]:\n    return []\n"),
+    (_repository_returns, "app/feed/repository.py", "def get_id() -> UUID:\n    return UUID(int=0)\n"),
     (_repository_operations, "app/feed/repository.py", "import math\ndef f(total: int) -> int:\n    return math.ceil(total / 10)\n"),
     (_repository_operations, "app/feed/repository.py", "def f(rows: list[int]) -> list[int]:\n    return [row for row in rows if row]\n"),
     (_validators, "app/feed/schemas.py", "class XRequest(CamelModel):\n    @classmethod\n    @field_validator('memo')\n    def _f(cls, value: str) -> str:\n        return value\n"),

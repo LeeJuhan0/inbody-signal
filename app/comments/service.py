@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -17,16 +18,17 @@ async def list_comments(session: AsyncSession, user_id: UUID, signal_id: UUID, p
     """기사의 댓글 한 페이지"""
     await repository.ensure_signal(session, signal_id)
     comments = await repository.list_comments(session, signal_id, (page - 1) * size, size)
-    total_items = (await repository.count_comments(session, [signal_id])).get(signal_id, 0)
-    names = await auth_repository.list_user_names(session, [comment.author_id for comment in comments])
+    total_items = await repository.count_comments(session, signal_id)
+    authors = await auth_repository.list_users(session, [comment.author_id for comment in comments])
+    names = {author.id: author.name for author in authors}
     items = [CommentOut.of(comment, names[comment.author_id], user_id) for comment in comments]
     return ListData.of(items, page, size, total_items)
 
 
 async def list_comment_counts(session: AsyncSession, signal_ids: list[UUID]) -> ItemsData[CommentCountOut]:
     """기사별 댓글 수, 없으면 0"""
-    counts = await repository.count_comments(session, signal_ids)
-    return ItemsData.of([CommentCountOut.of(signal_id, counts.get(signal_id, 0)) for signal_id in signal_ids])
+    counts = Counter(comment.signal_id for comment in await repository.list_comments_of_signals(session, signal_ids))
+    return ItemsData.of([CommentCountOut.of(signal_id, counts[signal_id]) for signal_id in signal_ids])
 
 
 async def create_comment(session: AsyncSession, user_id: UUID, signal_id: UUID, request: CommentRequest) -> CommentOut:
