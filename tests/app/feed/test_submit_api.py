@@ -55,7 +55,8 @@ def test_주소를_넣으면_접수되고_분석이_끝난_카드를_조회한�
     assert (data["status"], data["error"]) == ("done", None)
     assert data["signal"]["title"] == "횡성 치유의 숲 조성"
     assert data["signal"]["topicType"] == "planning"
-    assert data["signal"]["chunks"] == {
+    chunks = client.get("/api/cases/chunks", params={"signalIds": [signal_id]}, headers=auth_headers)
+    assert chunks.json()["data"]["items"][0]["chunks"] == {
         "budgetAmount": "횡성군은 총사업비 48억 원을 들여 치유의 숲을 조성한다고 밝혔다.",
         "budgetStage": "군은 산림청 공모에 선정돼 국비를 확보했다.",
         "need": "치유센터에는 체성분 측정실이 들어선다.",
@@ -97,7 +98,9 @@ def test_분석이_끝나면_수집해_둔_공고와_바로_대조한다(client:
     signal_id = _submit(client, auth_headers).json()["data"]["signalId"]
 
     card = client.get(f"/api/signals/{signal_id}/analysis", headers=auth_headers).json()["data"]["signal"]
-    assert (card["tier"], card["loweredReason"], card["procurement"]["status"]) == ("lowered", "alreadyOrdered", "alreadyOrdered")
+    procurements = client.get("/api/bids/procurements", params={"signalIds": [signal_id]}, headers=auth_headers)
+    assert (card["tier"], card["loweredReason"]) == ("lowered", "alreadyOrdered")
+    assert procurements.json()["data"]["items"][0]["status"] == "alreadyOrdered"
 
 
 def test_본문에_없는_문장은_지어낸_것으로_보고_비운다(client: TestClient, auth_headers: dict[str, str], analysis: dict[str, Any]):
@@ -109,8 +112,8 @@ def test_본문에_없는_문장은_지어낸_것으로_보고_비운다(client:
 
     signal_id = _submit(client, auth_headers).json()["data"]["signalId"]
 
-    data = client.get(f"/api/signals/{signal_id}/analysis", headers=auth_headers).json()["data"]
-    assert data["signal"]["chunks"]["need"] is None
+    chunks = client.get("/api/cases/chunks", params={"signalIds": [signal_id]}, headers=auth_headers)
+    assert chunks.json()["data"]["items"][0]["chunks"]["need"] is None
     with database.transaction() as session:
         assert session.get(SignalAnalysis, UUID(signal_id)).dept_name is None
 

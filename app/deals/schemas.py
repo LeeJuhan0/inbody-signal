@@ -9,6 +9,13 @@ from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.feed.enums import EvalLabel, Tier
 
 
+class SignalOwnerOut(CamelModel):
+    """기사 한 건의 담당자"""
+
+    signal_id: UUID
+    owner: UserRefOut
+
+
 class ClaimOut(CamelModel):
     """담당 지정으로 만든 영업 건과 바뀐 단계"""
 

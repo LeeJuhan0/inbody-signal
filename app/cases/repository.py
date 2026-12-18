@@ -128,3 +128,32 @@ async def save_sim_eval(session: AsyncSession, values: dict[str, Any]) -> None:
     session.add(SimEval(**values))
     await session.flush()
     return None
+
+
+async def list_chunks(session: AsyncSession, signal_ids: list[UUID]) -> list[SignalChunk]:
+    """기사들의 청크 문장"""
+    statement = select(SignalChunk).where(SignalChunk.signal_id.in_(signal_ids))
+    return list(await session.scalars(statement))
+
+
+async def list_price_ranges(session: AsyncSession, facility_types: list[str]) -> dict[str, tuple[int, int, int]]:
+    """시설 유형별 과거 공고 예산 최소 최대 건수"""
+    statement = (
+        select(SignalEval.facility_type, func.min(BidNotice.budget_krw), func.max(BidNotice.budget_krw), func.count())
+        .join(BidNotice, BidNotice.bid_notice_no == SignalEval.bid_notice_no)
+        .where(SignalEval.facility_type.in_(facility_types), BidNotice.budget_krw.is_not(None))
+        .group_by(SignalEval.facility_type)
+    )
+    return {facility_type: (low, high, count) for facility_type, low, high, count in await session.execute(statement)}
+
+
+async def list_similar_cases(session: AsyncSession, signal_id: UUID) -> list[tuple[SignalEval, BidNotice | None]]:
+    """기사에 구해 둔 참고 사례와 공고를 순위대로"""
+    statement = (
+        select(SignalEval, BidNotice)
+        .join(SignalSimilarCase, SignalSimilarCase.signal_eval_id == SignalEval.id)
+        .outerjoin(BidNotice, BidNotice.bid_notice_no == SignalEval.bid_notice_no)
+        .where(SignalSimilarCase.signal_id == signal_id)
+        .order_by(SignalSimilarCase.rank)
+    )
+    return [(signal_eval, notice) for signal_eval, notice in await session.execute(statement)]

@@ -265,16 +265,14 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 **비즈니스 규칙**
 
 1. 기사는 한 탭에만 들어간다. 판정 규칙은 5.1절.
-2. 내려간 기사도 숨기지 않는다. `loweredReason`과 근거(`procurement`)를 함께 내린다.
+2. 내려간 기사도 숨기지 않는다. `loweredReason`을 함께 내린다. 조달 근거는 4.39의 조달 대조 조회가 준다.
 3. `counts`는 `facilityType`·`saved` 필터를 적용한 뒤의 탭별 건수다 `초안`.
 4. 같은 사건을 다룬 기사는 한 묶음이고 묶음마다 카드 한 장만 내린다. 건수도 묶음 수로 센다. 묶음의 나머지 기사는 `duplicates`에 최근 발행 순으로 싣고, 화면은 4.6을 불러 카드에서 넘겨 본다.
 5. 묶음의 카드로 내리는 기사는 이 순서로 고른다 `초안`: 담당자가 지정된 기사, 그다음 단계가 높은 기사(`now` > `watch` > `lowered`), 그다음 피드 정렬 순서. 묶음은 그 기사의 탭에만 나온다.
 6. 묶음은 분석이 끝날 때 자동으로 만든다. 새 기사와 발행일이 앞뒤 30일 안인 분석 끝난 기사 가운데 유사도가 가장 높은 기사의 유사도가 0.6 이상이면 그 기사의 묶음에 넣는다 `초안`. 유사도는 참고 사례(4.6)와 같은 청크 임베딩으로 재되, 칸별 최대 코사인을 칸 수로 평균 내고 양방향 가운데 큰 값을 쓴다. 청크 칸이 2개뿐인 기사는 참고 사례 식(칸마다 0.2를 곱한 합)으로 최대 0.4밖에 나오지 않기 때문이다. 기준 0.6은 수집 기사 69건에서 잰 값이다(같은 사건 쌍이 모두 0.6 이상, 다른 사건 쌍의 최고가 0.58). 자동 묶음이 틀리면 사람이 4.34·4.35로 고친다.
-4. `priceRange`는 같은 시설 유형의 과거 공고 금액 범위다 — 확정(2026-12-17). 평가 데이터(`signal_evals`)에서 시설 유형이 같고 공고번호가 있는 건을 찾아, 그 공고(`bid_notices`)의 배정 예산으로 최소·최대·건수를 낸다. 예산이 없는 공고는 세지 않는다. 사례가 없으면 null. `partialErrors`는 아직 내리지 않는다(보류).
-6. 담당 부서는 담당자 입력, 기사 문장, 과거 공고 순으로 처음 있는 것을 쓴다 — 확정(2026-12-17). 담당자가 고친 값의 신뢰도가 가장 높다. 담당자 입력과 과거 공고는 같은 기관의 것만 보고, 시설 유형이 같은 줄이 공통 줄보다 먼저다. 셋 다 없으면 `source`가 `unknown`이고 이름은 null이다. `referenceDeptTypes`는 출처가 정해지지 않아 내리지 않는다(보류).
-7. `noticeUrl`과 `department.sourceUrl`은 공고를 수집할 때 나라장터 API가 준 상세 주소(`bid_notices.notice_url`)다 — 확정(2026-12-17). 서버가 주소를 조립하지 않는다.
 5. 유사도·확률·점수 필드는 없다.
 8. 예산·기관·수요·시기 한 줄 문구(`bant`)는 서버가 만들지 않는다 — 확정(2026-12-17). 값(`budgetStage`, `budgetAmountKrw`, `orgName`, `facilityType`, `expectedOpenText`)만 내리고 화면이 라벨을 붙인다. 값은 분석할 때마다 `signal_analysis_histories`에 한 행씩 쌓여, 화면에 보인 값을 나중에 추적할 수 있다.
+9. 카드에 붙는 다른 도메인의 값(댓글 수, 청크 문장, 금액 범위, 담당자, 조달 대조, 담당 부서)은 피드가 내리지 않는다 — 확정(2026-12-18). 화면이 4.39의 묶음 조회를 기사 id로 불러 합친다. 피드는 판정, 정렬, 묶음, 건수처럼 전체 기사를 놓고 정하는 값만 맡는다. 부서를 찾는 데 쓰는 `organizationId`와 기사에 적힌 부서(`articleDepartment`)는 기사 분석 값이라 카드에 싣는다.
 
 **응답** 200
 
@@ -300,30 +298,8 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
         "expectedOpenText": "오는 8월 준공",
         "budgetStage": 1,
         "budgetAmountKrw": null,
-        "chunks": {
-          "budgetAmount": null,
-          "budgetStage": null,
-          "need": "오는 8월 준공을 앞둔 이곳은 치유센터와 숲길, 명상 쉼터 등을 갖춘 산림 휴양 시설이다.",
-          "timeline": "오는 8월 준공을 앞둔 이곳은 치유센터와 숲길, 명상 쉼터 등을 갖춘 산림 휴양 시설이다.",
-          "summary": "이학수 정읍시장이 '치유의 숲' 조성 현장, 정읍천 분수, 서부산업도로 확장 공사장, 정읍역 등 주요 사업장을 방문해 추진 상황을 점검했다. 8월 준공을 앞둔 치유의 숲에서는 진입 도로 개선 방안 검토와 치유 프로그램 운영 준비를 주문했다."
-        },
-        "procurement": {
-          "status": "notFound",
-          "firstNoticeDate": null,
-          "noticeTitle": null,
-          "noticeUrl": null,
-          "orgNoticeCount": 0
-        },
-        "department": {
-          "name": null,
-          "source": "unknown",
-          "evidence": null,
-          "phone": null,
-          "sourceUrl": null
-        },
-        "priceRange": { "minKrw": 47000000, "maxKrw": 94955000, "caseCount": 3 },
-        "owner": null,
-        "commentCount": 2,
+        "organizationId": "01a28364-70df-715f-90a3-016bcb0102c8",
+        "articleDepartment": null,
         "myMarks": { "liked": false, "saved": true },
         "partialErrors": [],
         "articleUrl": "https://www.newstnt.com/news/articleView.html?idxno=709024",
@@ -355,23 +331,8 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | items[].expectedOpenText | string | Y | 개소 시기의 원문 표현("오는 8월 준공") |
 | items[].budgetStage | number | Y | 예산 단계 0~3. 기사에서 읽지 못하면 null |
 | items[].budgetAmountKrw | number | Y | 기사에 적힌 사업비(원). 없으면 null |
-| items[].chunks.budgetAmount / budgetStage / need / timeline | string | Y | 원문 문장 그대로. 기사에 없으면 null |
-| items[].chunks.summary | string | N | 2문장 요약 |
-| items[].procurement.status | string | N | 조달 대조 결과(5절) |
-| items[].procurement.firstNoticeDate | string | Y | 같은 시설 공고 중 가장 이른 공고일 |
-| items[].procurement.noticeTitle | string | Y | 그 공고의 이름 |
-| items[].procurement.noticeUrl | string | Y | 나라장터 링크 |
-| items[].procurement.orgNoticeCount | number | N | 같은 기관의 수집된 공고 수(다른 시설 포함) |
-| items[].department.name | string | Y | 담당 부서. 근거가 없으면 null(화면은 "부서 미확인"). 추측한 이름을 넣지 않는다 |
-| items[].department.source | string | N | `userInput` \| `article` \| `pastNotice` \| `unknown`. 이 순서로 처음 있는 것(규칙 6) |
-| items[].department.evidence | string | Y | `article`이면 기사 문장, `pastNotice`면 공고명, 그 밖에는 null |
-| items[].department.phone | string | Y | 부서 대표 번호(개인 이름·이메일은 내리지 않는다) |
-| items[].department.sourceUrl | string | Y | `pastNotice`일 때 공고 링크 |
-| items[].department.referenceDeptTypes | string[] | N | 보류. 지금은 내리지 않는다 |
-| items[].priceRange.minKrw / maxKrw | number | Y | 같은 시설 유형 과거 공고 금액 범위(원). `priceRange` 자체가 null일 수 있다 |
-| items[].priceRange.caseCount | number | Y | 범위를 만든 사례 수 |
-| items[].owner | object | Y | 담당자 `{userId, name}`. 없으면 null |
-| items[].commentCount | number | N | 삭제되지 않은 댓글 수 |
+| items[].organizationId | string | Y | 수요 기관 id. 기관을 찾지 못했으면 null. 4.39의 담당 부서 조회에 쓴다 |
+| items[].articleDepartment | object | Y | 기사 문장에서 읽은 담당 부서 `{name, evidence}`. 기사에 없으면 null. 추측한 이름을 넣지 않는다 |
 | items[].myMarks.liked / saved | boolean | N | 내 관심·저장 표시. 본인에게만 보인다 `초안` (후순위 — Could) |
 | items[].partialErrors | string[] | N | 불러오지 못한 부분의 필드 이름. 정상이면 빈 배열 `초안` |
 | items[].articleUrl | string | N | 원문 주소 |
@@ -394,16 +355,13 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 | Method | GET |
 | URL | `/api/signals/{signalId}` |
 | 권한 | 로그인 사용자 모두 |
-| 설명 | 카드 1건 + 근거 문장·키워드·유심히 볼 부분·유사 사례 3건 |
+| 설명 | 카드 1건 + 근거 문장·키워드. 유심히 볼 부분과 유사 사례는 4.39 |
 | 관련 기능 | SIG-06, SIG-12, SIG-27, SIG-05(금액대 다시 시도) |
 
 **비즈니스 규칙**
 
-1. 4.5의 카드 필드를 모두 포함하고 아래 4개 필드를 더한다.
-2. `similarCases`는 유사도 높은 순 최대 3건이다. **유사도 숫자는 응답에 넣지 않는다.**
-3. `watchPoints`: 빈 청크 칸마다 1건(`emptyChunk`), 가장 비슷한 사례가 음성이면 그 사례 제목과 사유(`negativeNeighbor`), 무관 판정이면 "주제 유형이 기타"(`irrelevant`).
+1. 4.5의 카드 필드를 모두 포함하고 아래 2개 필드를 더한다. 묶음의 다른 기사를 넘겨 볼 때 화면이 이 API를 부른다.
 4. 분석 중인 기사(4.8의 `analyzing`)는 404로 본다. 분석에 실패한 기사도 같다.
-5. `watchPoints`의 순서는 빈 칸, 음성 이웃, 무관 판정이다. 빈 칸은 `budgetAmount`·`budgetStage`·`need`·`timeline` 네 칸만 본다(요약 제외). 음성 이웃 문장은 `가장 비슷한 사례 "제목"의 결과는 사후 기사입니다.` 꼴이다 `초안`.
 
 **응답** 200
 
@@ -426,71 +384,13 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
     "expectedOpenText": "오는 8월 준공",
     "budgetStage": 1,
     "budgetAmountKrw": null,
-    "chunks": {
-      "budgetAmount": null,
-      "budgetStage": null,
-      "need": "오는 8월 준공을 앞둔 이곳은 치유센터와 숲길, 명상 쉼터 등을 갖춘 산림 휴양 시설이다.",
-      "timeline": "오는 8월 준공을 앞둔 이곳은 치유센터와 숲길, 명상 쉼터 등을 갖춘 산림 휴양 시설이다.",
-      "summary": "이학수 정읍시장이 '치유의 숲' 조성 현장, 정읍천 분수, 서부산업도로 확장 공사장, 정읍역 등 주요 사업장을 방문해 추진 상황을 점검했다. 8월 준공을 앞둔 치유의 숲에서는 진입 도로 개선 방안 검토와 치유 프로그램 운영 준비를 주문했다."
-    },
-    "procurement": {
-      "status": "notFound",
-      "firstNoticeDate": null,
-      "noticeTitle": null,
-      "noticeUrl": null,
-      "orgNoticeCount": 0
-    },
-    "department": {
-      "name": null,
-      "source": "unknown",
-      "evidence": null,
-      "phone": null,
-      "sourceUrl": null
-    },
-    "priceRange": { "minKrw": 47000000, "maxKrw": 94955000, "caseCount": 3 },
-    "owner": null,
-    "commentCount": 2,
+    "organizationId": "01a28364-70df-715f-90a3-016bcb0102c8",
+    "articleDepartment": null,
     "myMarks": { "liked": false, "saved": true },
     "partialErrors": [],
     "articleUrl": "https://www.newstnt.com/news/articleView.html?idxno=709024",
     "evidenceSentence": "오는 8월 준공을 앞둔 이곳은 치유센터와 숲길, 명상 쉼터 등을 갖춘 산림 휴양 시설이다.",
-    "keywords": ["정읍 치유의 숲", "시기동 아양산", "8월 준공", "치유센터"],
-    "watchPoints": [
-      { "type": "emptyChunk", "slot": "budgetAmount", "message": "사업비가 기사에 없습니다. 기관에 확인하세요." },
-      { "type": "emptyChunk", "slot": "budgetStage", "message": "예산 단계가 기사에 없습니다. 기관에 확인하세요." }
-    ],
-    "similarCases": [
-      {
-        "caseId": "13",
-        "title": "청주 '옥화 치유의 숲' 내달 준공…명상공간 등 갖춰",
-        "orgName": "충청북도 청주시",
-        "publishedAt": "2025-05-27",
-        "outcome": "ordered",
-        "noticeDate": "2025-06-13",
-        "leadDays": 17,
-        "budgetKrw": 47000000
-      },
-      {
-        "caseId": "12",
-        "title": "인천에 산림휴양법에 따른 '치유의 숲' 첫 조성",
-        "orgName": "인천광역시 인천대공원사업소",
-        "publishedAt": "2025-05-07",
-        "outcome": "ordered",
-        "noticeDate": "2026-05-14",
-        "leadDays": 372,
-        "budgetKrw": 62000000
-      },
-      {
-        "caseId": "31",
-        "title": "평창강 인접 산림 활용한 '평창 치유의 숲' 내년 3월 개장",
-        "orgName": "강원특별자치도 평창군",
-        "publishedAt": "2025-12-09",
-        "outcome": "postOpening",
-        "noticeDate": null,
-        "leadDays": null,
-        "budgetKrw": null
-      }
-    ]
+    "keywords": ["정읍 치유의 숲", "시기동 아양산", "8월 준공", "치유센터"]
   }
 }
 ```
@@ -501,17 +401,6 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 |---|---|---|---|
 | evidenceSentence | string | N | 판단 근거가 된 원문 문장 |
 | keywords | string[] | N | 키워드 |
-| watchPoints[].type | string | N | `emptyChunk` \| `negativeNeighbor` \| `irrelevant` |
-| watchPoints[].slot | string | Y | `emptyChunk`일 때 빈 칸 이름(`chunks`의 키) |
-| watchPoints[].message | string | N | 화면에 보여 줄 문장 |
-| similarCases[].caseId | string | N | 사례 id(4.15로 이동) |
-| similarCases[].title | string | N | 사례 기사 제목 |
-| similarCases[].orgName | string | N | 사례 기관 |
-| similarCases[].publishedAt | string | N | 사례 기사 발행일 |
-| similarCases[].outcome | string | N | 사례의 결과(5절) |
-| similarCases[].noticeDate | string | Y | 공고일 |
-| similarCases[].leadDays | number | Y | 기사에서 공고까지 걸린 날 수 |
-| similarCases[].budgetKrw | number | Y | 공고의 배정 예산(원). 낙찰 금액은 수집하지 않는다 — 확정(2026-12-17) |
 
 **오류 응답**
 
@@ -712,7 +601,7 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 
 **비즈니스 규칙**
 
-1. 저장하면 이 카드의 `department.source`가 `userInput`이 된다.
+1. 저장하면 담당 부서 조회(4.39)의 `userInput`에 이 값이 나온다.
 2. 고친 값은 기관과 시설 유형 단위로 저장되어, 같은 기관의 같은 시설 유형 기사에 다시 쓰인다 `초안`. 시설 유형이 다른 기사에는 쓰지 않는다(치유의 숲 담당 부서와 보건소 담당 부서는 다르다). 같은 기관·시설 유형에 다시 적으면 덮어쓴다.
 4. 기관을 찾지 못한 기사(분석이 기관을 묶지 못함)에는 적을 수 없다 `초안`. 저장할 기관이 없다.
 3. 누가 언제 고쳤는지 기록한다.
@@ -722,23 +611,15 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 ```json
 {
   "traceId": "01JF4T8Q2M7X9K3B5N6P0R1S2V",
-  "data": {
-    "signalId": "214",
-    "department": {
-      "name": "산림녹지과",
-      "source": "userInput",
-      "evidence": null,
-      "phone": "063-000-0000",
-      "sourceUrl": null
-    }
-  }
+  "data": { "signalId": "214", "name": "산림녹지과", "phone": "063-000-0000" }
 }
 ```
 
 | 필드 | 타입 | Null | 설명 |
 |---|---|---|---|
 | signalId | string | N | 기사 id |
-| department | object | N | 4.5의 `department`와 같은 스키마 |
+| name | string | N | 저장한 부서 이름 |
+| phone | string | Y | 저장한 부서 대표 번호 |
 
 **오류 응답**
 
@@ -2161,6 +2042,68 @@ JSON 예시의 피드·카드 값은 2026-07-06 조회 시점을 가정했다(�
 4. `recent` 는 최근에 성공한 2건이다 `초안`.
 5. 이 기록을 두기 전에 적재한 기사와, 원문 수집 단계에서 실패해 기사로 저장되지 않은 주소는 나오지 않는다.
 
+### 4.39 카드 부가 정보 묶음 조회
+
+피드 카드에 붙는 값 가운데 다른 도메인이 가진 것은 그 도메인의 API가 준다. 화면은 피드(4.5)가 준 기사 id로 아래를 한꺼번에 부르고 합쳐서 카드를 그린다. 모두 로그인 사용자면 부를 수 있고, 페이지 없이 `data.items`만 내린다. 같은 이름의 값을 여러 번 적어 묶음을 보낸다(`?signalIds=a&signalIds=b`). 한 번에 1~50개이고, 없거나 형식이 틀리면 400 `INVALID_REQUEST`다.
+
+| Method | Path | 도메인 | 요청 | `items[]` |
+|---|---|---|---|---|
+| GET | `/comments/counts` | comments | `signalIds` | `{signalId, count}`. 요청한 기사마다 한 줄, 댓글이 없으면 0 |
+| GET | `/cases/chunks` | cases | `signalIds` | `{signalId, chunks}`. 요청한 기사마다 한 줄. `chunks`는 `budgetAmount`·`budgetStage`·`need`·`timeline`·`summary`이고 원문 문장 그대로, 기사에 없으면 null |
+| GET | `/cases/price-ranges` | cases | `facilityTypes` | `{facilityType, minKrw, maxKrw, caseCount}`. 사례가 있는 시설 유형만 |
+| GET | `/deals/owners` | deals | `signalIds` | `{signalId, owner: {userId, name}}`. 담당자가 있는 기사만 |
+| GET | `/bids/procurements` | bids | `signalIds` | `{signalId, status, firstNoticeDate, noticeTitle, noticeUrl, orgNoticeCount}`. 조달 대조가 있는 기사만. 없는 기사는 화면이 `notFound`로 본다 |
+| GET | `/bids/notices` | bids | `noticeNos` | `{noticeNo, title, noticeUrl}`. 수집된 공고만 |
+| GET | `/organizations/departments` | organizations | `keys` | `{organizationId, facilityType, userInput, pastNotice}`. 요청한 키마다 한 줄. 두 값은 `{name, phone, noticeNo}` 또는 null |
+
+기사 한 건의 유사 사례와 유심히 볼 부분은 `GET /cases/similar?signalId=`가 준다(cases).
+
+```json
+{
+  "traceId": "01JF4T8Q2M7X9K3B5N6P0R1S2V",
+  "data": {
+    "similarCases": [
+      {
+        "caseId": "13",
+        "title": "청주 '옥화 치유의 숲' 내달 준공…명상공간 등 갖춰",
+        "orgName": "충청북도 청주시",
+        "publishedAt": "2025-05-27",
+        "outcome": "ordered",
+        "noticeDate": "2025-06-13",
+        "leadDays": 17,
+        "budgetKrw": 47000000
+      }
+    ],
+    "watchPoints": [
+      { "type": "emptyChunk", "slot": "budgetAmount", "message": "사업비가 기사에 없습니다. 기관에 확인하세요." }
+    ]
+  }
+}
+```
+
+| 필드 | 타입 | Null | 설명 |
+|---|---|---|---|
+| similarCases[].caseId | string | N | 사례 id(4.15로 이동) |
+| similarCases[].title / orgName / publishedAt | string | N | 사례 기사 제목, 기관, 발행일 |
+| similarCases[].outcome | string | N | 사례의 결과(5절) |
+| similarCases[].noticeDate | string | Y | 공고일 |
+| similarCases[].leadDays | number | Y | 기사에서 공고까지 걸린 날 수 |
+| similarCases[].budgetKrw | number | Y | 공고의 배정 예산(원). 낙찰 금액은 수집하지 않는다 — 확정(2026-12-17) |
+| watchPoints[].type | string | N | `emptyChunk` \| `negativeNeighbor` |
+| watchPoints[].slot | string | Y | `emptyChunk`일 때 빈 칸 이름(`chunks`의 키) |
+| watchPoints[].message | string | N | 화면에 보여 줄 문장 |
+
+**비즈니스 규칙**
+
+1. `similarCases`는 유사도 높은 순 최대 3건이다. **유사도 숫자는 응답에 넣지 않는다.**
+2. `watchPoints`는 빈 청크 칸마다 1건(`emptyChunk`), 가장 비슷한 사례가 음성이면 그 사례 제목과 사유(`negativeNeighbor`) 순이다. 빈 칸은 `budgetAmount`·`budgetStage`·`need`·`timeline` 네 칸만 본다(요약 제외). 음성 이웃 문장은 `가장 비슷한 사례 "제목"의 결과는 사후 기사입니다.` 꼴이다 `초안`. 무관 판정("주제 유형이 기타")은 피드의 판정이라 화면이 카드의 `loweredReason`이 `irrelevant`일 때 맨 뒤에 붙인다.
+3. `priceRange`는 같은 시설 유형의 과거 공고 금액 범위다 — 확정(2026-12-17). 평가 데이터(`signal_evals`)에서 시설 유형이 같고 공고번호가 있는 건을 찾아, 그 공고(`bid_notices`)의 배정 예산으로 최소·최대·건수를 낸다. 예산이 없는 공고는 세지 않는다. 사례가 없는 시설 유형은 내리지 않고 화면이 금액 범위 없음으로 본다. `partialErrors`는 아직 내리지 않는다(보류).
+4. 담당 부서의 `keys`는 `기관id:시설유형` 꼴이다(`organizationId`와 `facilityType`은 4.5 카드의 값, 시설 유형이 없으면 `기관id:`). 담당자 입력과 과거 공고는 같은 기관의 것만 보고, 시설 유형이 같은 줄이 공통 줄보다 먼저다 — 확정(2026-12-17).
+5. 화면은 담당 부서를 담당자 입력(`userInput`), 기사 문장(카드의 `articleDepartment`), 과거 공고(`pastNotice`) 순으로 처음 있는 것을 쓴다 — 확정(2026-12-17). 담당자가 고친 값의 신뢰도가 가장 높다. 셋 다 없으면 "부서 미확인"이다. 과거 공고를 쓸 때는 `noticeNo`로 `/bids/notices`를 불러 공고명과 링크를 근거로 보인다. 개인 이름과 이메일은 내리지 않는다.
+6. `noticeUrl`은 공고를 수집할 때 나라장터 API가 준 상세 주소(`bid_notices.notice_url`)다 — 확정(2026-12-17). 서버가 주소를 조립하지 않는다.
+7. 없는 기사 id는 오류가 아니다. 값이 없는 것으로 답한다.
+8. 묶음 조회 하나가 실패하면 화면은 카드 목록을 그리지 않고 다시 시도를 보인다 `초안`.
+
 ## 5. 판정·enum 계약
 
 ### 5.1 tier·loweredReason 결정 규칙
@@ -2266,7 +2209,15 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | POST | `/auth/logout` | 로그아웃(Refresh 폐기) |
 | GET | `/me` | 내 정보·로그인 확인 |
 | GET | `/signals` | 피드 카드 목록 + 탭별 건수 |
-| GET | `/signals/{signalId}` | 카드 상세(근거·유심히 볼 부분·유사 사례) |
+| GET | `/signals/{signalId}` | 카드 상세(근거 문장·키워드) |
+| GET | `/comments/counts` | 기사별 댓글 수 묶음 조회(4.39) |
+| GET | `/cases/chunks` | 기사별 청크 문장 묶음 조회(4.39) |
+| GET | `/cases/price-ranges` | 시설 유형별 금액 범위(4.39) |
+| GET | `/cases/similar` | 기사의 유사 사례와 유심히 볼 부분(4.39) |
+| GET | `/deals/owners` | 기사별 담당자 묶음 조회(4.39) |
+| GET | `/bids/procurements` | 기사별 조달 대조 묶음 조회(4.39) |
+| GET | `/bids/notices` | 공고 번호로 공고 조회(4.39) |
+| GET | `/organizations/departments` | 기관·시설 유형별 담당 부서(4.39) |
 | POST | `/signals` | 기사 넣기(분석 접수) |
 | GET | `/signals/{signalId}/analysis` | 분석 상태 조회 |
 | POST | `/signals/{signalId}/restore` | 무관 되돌리기 |
@@ -2387,3 +2338,4 @@ DB 저장값은 영문 snake_case(`already_ordered`, `post_opening` 등, `docs/E
 | 2026-12-18 | 지금 연락으로 올리기(4.37) 추가, 보류와 함께 "담당자가 정한 단계"로 통합, 카드에 `overridden` 추가, 오류 코드 `SIGNAL_NOT_HOLDABLE`을 `SIGNAL_ALREADY_IN_TIER`로 변경 | 이주한 |
 | 2026-12-18 | 묶기와 빼기 기록(`signal_cluster_edits`)과 판정 품질의 `clustering` 추가. 기사 넣기에 nginx 분당 5회 제한(IP, 토큰 각각) | 이주한 |
 | 2026-12-18 | 관리자 적재 현황 `GET /admin/ingest` 추가(`signal_ingests`) | 이주한 |
+| 2026-12-18 | 피드 카드를 도메인별로 나눔: 카드(4.5, 4.6)에서 `chunks`·`procurement`·`department`·`priceRange`·`owner`·`commentCount`·`watchPoints`·`similarCases`를 빼고 `organizationId`·`articleDepartment`를 추가, 묶음 조회 8개(4.39) 추가, 부서 고쳐 적기(4.10) 응답을 `{signalId, name, phone}`으로 변경. 운영에서 스웨거를 끔 | 이주한 |

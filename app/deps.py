@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Header, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import utils
@@ -18,6 +18,8 @@ from app.core.exceptions import TokenExpiredError, UnauthorizedError
 from app.feed import service as feed_service
 
 _BEARER_PREFIX = "Bearer "
+
+SignalIds = Annotated[list[UUID], Query(alias="signalIds", min_length=1, max_length=50)]
 
 _logger = logging.getLogger(__name__)
 

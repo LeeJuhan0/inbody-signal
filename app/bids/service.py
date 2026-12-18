@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bids import repository, utils
 from app.bids.models import BidNotice
+from app.bids.schemas import NoticeOut, ProcurementOut
 from app.clients import g2b
+from app.core.schemas import ItemsData
 from app.organizations import repository as organizations_repository
 
 
@@ -68,3 +70,30 @@ def _match_all(
         (signal_id, utils.match_notices(org_name, facility_type, title, published_at, notices))
         for signal_id, org_name, facility_type, title, published_at in signals
     ]
+
+
+async def list_procurements(session: AsyncSession, signal_ids: list[UUID]) -> ItemsData[ProcurementOut]:
+    """조달 대조가 있는 기사의 대조 요약"""
+    return ItemsData(
+        items=[
+            ProcurementOut(
+                signal_id=procurement.signal_id,
+                status=procurement.status,
+                first_notice_date=procurement.first_notice_date,
+                notice_title=notice.title if notice else None,
+                notice_url=notice.notice_url if notice else None,
+                org_notice_count=procurement.org_notice_count,
+            )
+            for procurement, notice in await repository.list_procurements(session, signal_ids)
+        ]
+    )
+
+
+async def list_notices(session: AsyncSession, notice_nos: list[str]) -> ItemsData[NoticeOut]:
+    """공고 번호로 찾은 공고의 이름과 주소"""
+    return ItemsData(
+        items=[
+            NoticeOut(notice_no=notice.bid_notice_no, title=notice.title, notice_url=notice.notice_url)
+            for notice in await repository.list_notices(session, notice_nos)
+        ]
+    )

@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse
 
 from app.admin import router as admin_router
 from app.auth import router as auth_router
+from app.bids import router as bids_router
 from app.cases import router as cases_router
 from app.comments import router as comments_router
 from app.core import handlers, ids
@@ -16,6 +17,7 @@ from app.core.exceptions import NotFoundError
 from app.core.schemas import CamelModel
 from app.deals import router as deals_router
 from app.inquiries import router as inquiries_router
+from app.organizations import router as organizations_router
 from app.feed import router as feed_router
 
 _TRACE_HEADER = "X-Trace-Id"
@@ -46,6 +48,8 @@ def create_app() -> FastAPI:
     app.include_router(feed_router.router)
     app.include_router(comments_router.router)
     app.include_router(cases_router.router)
+    app.include_router(bids_router.router)
+    app.include_router(organizations_router.router)
     app.include_router(deals_router.router)
     app.include_router(inquiries_router.router)
     app.include_router(admin_router.router)

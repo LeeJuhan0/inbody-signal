@@ -49,16 +49,12 @@ def test_tier를_안_주면_지금_연락_탭이다(client: TestClient, auth_hea
     assert _titles(response) == ["지금"]
 
 
-def test_카드에_판정과_원문_문장과_내_표시가_담긴다(
+def test_카드에_판정과_내_표시가_담긴다(
     client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
 ):
     me = _user_id_of(auth_headers)
     today = clock.today_kst()
-    signal_id = make_signal(
-        comment_author_ids=(me, me),
-        saved_by_id=me,
-        chunks={"need": "치유센터와 숲길을 갖춘다.", "summary": "시장이 현장을 점검했다.", "topic": "계획"},
-    )
+    signal_id = make_signal(saved_by_id=me)
 
     response = client.get(_URL, headers=auth_headers)
 
@@ -81,24 +77,8 @@ def test_카드에_판정과_원문_문장과_내_표시가_담긴다(
             "budgetStage": 1,
             "budgetAmountKrw": None,
             "daysUntilOpen": 30,
-            "chunks": {
-                "budgetAmount": None,
-                "budgetStage": None,
-                "need": "치유센터와 숲길을 갖춘다.",
-                "timeline": None,
-                "summary": "시장이 현장을 점검했다.",
-            },
-            "procurement": {
-                "status": "notFound",
-                "firstNoticeDate": None,
-                "noticeTitle": None,
-                "noticeUrl": None,
-                "orgNoticeCount": 0,
-            },
-            "department": {"name": None, "source": "unknown", "evidence": None, "phone": None, "sourceUrl": None},
-            "priceRange": None,
-            "owner": None,
-            "commentCount": 2,
+            "organizationId": None,
+            "articleDepartment": None,
             "myMarks": {"liked": False, "saved": True},
             "articleUrl": f"https://news.example.com/{signal_id}",
             "duplicates": [],
@@ -107,7 +87,7 @@ def test_카드에_판정과_원문_문장과_내_표시가_담긴다(
     ]
 
 
-def test_이미_발주된_기사는_내려간_탭에_사유와_공고가_함께_온다(
+def test_이미_발주된_기사는_내려간_탭에_사유와_함께_온다(
     client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
 ):
     make_signal(ordered_notice_title="체성분분석기 구매")
@@ -117,14 +97,9 @@ def test_이미_발주된_기사는_내려간_탭에_사유와_공고가_함께_
     assert item["tier"] == "lowered"
     assert item["loweredReason"] == "alreadyOrdered"
     assert item["tierReason"] == "이미 발주됨: 공고 2026-05-02"
-    assert item["procurement"]["status"] == "alreadyOrdered"
-    assert item["procurement"]["firstNoticeDate"] == "2026-05-02"
-    assert item["procurement"]["noticeTitle"] == "체성분분석기 구매"
-    assert item["procurement"]["noticeUrl"].startswith("https://g2b.example.com/R26BK")
-    assert item["procurement"]["orgNoticeCount"] == 3
 
 
-def test_담당자가_있는_기사는_지켜보기_탭에_담당자와_함께_온다(
+def test_담당자가_있는_기사는_지켜보기_탭에_온다(
     client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
 ):
     me = _user_id_of(auth_headers)
@@ -132,7 +107,6 @@ def test_담당자가_있는_기사는_지켜보기_탭에_담당자와_함께_�
 
     item = client.get(_URL, params={"tier": "watch"}, headers=auth_headers).json()["data"]["items"][0]
 
-    assert item["owner"] == {"userId": str(me), "name": "홍길동"}
     assert item["tierReason"] == "담당자 지정됨: 홍길동"
 
 
@@ -253,3 +227,14 @@ def test_토큰이_없으면_401이다(client: TestClient):
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_카드에_기관과_기사에_적힌_부서가_담긴다(
+    client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
+):
+    make_signal(article_dept_name="산림과")
+
+    item = client.get(_URL, headers=auth_headers).json()["data"]["items"][0]
+
+    assert item["articleDepartment"] == {"name": "산림과", "evidence": "산림과가 사업을 맡는다."}
+    assert item["organizationId"] is None

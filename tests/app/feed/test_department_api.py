@@ -33,13 +33,14 @@ def _saved() -> list[OrganizationDepartment]:
         return list(session.scalars(select(OrganizationDepartment)))
 
 
-def _card_department(client: TestClient, auth_headers: dict[str, str], title: str) -> dict:
-    """피드에서 제목이 같은 카드의 부서"""
-    items = client.get("/api/signals", headers=auth_headers).json()["data"]["items"]
-    return next(item["department"] for item in items if item["title"] == title)
+def _user_input(client: TestClient, auth_headers: dict[str, str], organization_id: UUID, facility_type: str) -> dict | None:
+    """기관과 시설 유형에 담당자가 적어 둔 부서"""
+    params = {"keys": [f"{organization_id}:{facility_type}"]}
+    response = client.get("/api/organizations/departments", params=params, headers=auth_headers)
+    return response.json()["data"]["items"][0]["userInput"]
 
 
-def test_부서를_적으면_담당자_입력으로_바뀐_부서가_온다(
+def test_부서를_적으면_적은_부서가_온다(
     client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
 ):
     signal_id = make_signal(organization_id=_organization(), article_dept_name="산림과")
@@ -49,13 +50,8 @@ def test_부서를_적으면_담당자_입력으로_바뀐_부서가_온다(
     assert response.status_code == 200
     assert response.json()["data"] == {
         "signalId": str(signal_id),
-        "department": {
-            "name": "산림녹지과",
-            "source": "userInput",
-            "evidence": None,
-            "phone": "063-000-0000",
-            "sourceUrl": None,
-        },
+        "name": "산림녹지과",
+        "phone": "063-000-0000",
     }
 
 
@@ -77,20 +73,17 @@ def test_누가_고쳤는지와_기관_시설_유형을_함께_저장한다(
     assert saved.updated_by_id == me
 
 
-def test_같은_기관_같은_시설_유형의_다른_기사에도_고친_부서가_보인다(
+def test_고친_부서는_같은_기관_같은_시설_유형에만_보인다(
     client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID]
 ):
     organization_id = _organization()
-    signal_id = make_signal(title="고친 기사", organization_id=organization_id)
-    make_signal(title="같은 기관 다음 기사", organization_id=organization_id)
-    make_signal(title="같은 기관 보건소 기사", organization_id=organization_id, facility_type="publicHealthCenter")
-    make_signal(title="다른 기관 기사", organization_id=_organization())
+    signal_id = make_signal(organization_id=organization_id)
 
     client.put(_url(signal_id), json=_BODY, headers=auth_headers)
 
-    assert _card_department(client, auth_headers, "같은 기관 다음 기사")["name"] == "산림녹지과"
-    assert _card_department(client, auth_headers, "같은 기관 보건소 기사")["source"] == "unknown"
-    assert _card_department(client, auth_headers, "다른 기관 기사")["source"] == "unknown"
+    assert _user_input(client, auth_headers, organization_id, "healingForest")["name"] == "산림녹지과"
+    assert _user_input(client, auth_headers, organization_id, "publicHealthCenter") is None
+    assert _user_input(client, auth_headers, _organization(), "healingForest") is None
 
 
 def test_다시_적으면_새_줄을_만들지_않고_덮어쓴다(
@@ -101,8 +94,8 @@ def test_다시_적으면_새_줄을_만들지_않고_덮어쓴다(
 
     response = client.put(_url(signal_id), json={"name": "공원녹지과"}, headers=auth_headers)
 
-    assert response.json()["data"]["department"]["name"] == "공원녹지과"
-    assert response.json()["data"]["department"]["phone"] is None
+    assert response.json()["data"]["name"] == "공원녹지과"
+    assert response.json()["data"]["phone"] is None
     assert [department.dept_name for department in _saved()] == ["공원녹지과"]
 
 

@@ -149,3 +149,21 @@ def test_한_사용자가_1분에_댓글을_20개_넘게_달면_429이고_다른
     assert (limited.status_code, limited.json()["error"]["code"]) == (429, "RATE_LIMITED")
     assert limited.headers["Retry-After"] == "60"
     assert other.status_code == 201
+
+
+def test_기사별_댓글_수는_없으면_0이고_요청한_순서로_온다(
+    client: TestClient, auth_headers: dict[str, str], make_signal: Callable[..., UUID], make_user: Callable[..., UUID]
+):
+    author = make_user(login_id="kim")
+    commented = make_signal(comment_author_ids=(author, author))
+    quiet = make_signal()
+
+    params = {"signalIds": [str(quiet), str(commented)]}
+    response = client.get("/api/comments/counts", params=params, headers=auth_headers)
+
+    assert response.json()["data"]["items"] == [
+        {"signalId": str(quiet), "count": 0},
+        {"signalId": str(commented), "count": 2},
+    ]
+    assert client.get("/api/comments/counts", headers=auth_headers).status_code == 400
+    assert client.get("/api/comments/counts", params=params).status_code == 401

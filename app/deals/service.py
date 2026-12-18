@@ -8,7 +8,7 @@ from app.cases import repository as cases_repository
 from app.cases.models import SignalEval
 from app.core import clock
 from app.core.config import get_settings
-from app.core.schemas import ListData, PageOut, UserRefOut, total_pages
+from app.core.schemas import ItemsData, ListData, PageOut, UserRefOut, total_pages
 from app.deals import repository, utils
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.exceptions import (
@@ -17,6 +17,7 @@ from app.deals.exceptions import (
 )
 from app.deals.models import Deal, DealResult
 from app.deals.schemas import (
+    SignalOwnerOut,
     ClaimOut,
     ContactOut,
     DealOut,
@@ -54,6 +55,17 @@ async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) ->
         stage=signal.deal.stage,
         tier=judgment.tier,
         tier_reason=judgment.reason,
+    )
+
+
+async def list_signal_owners(session: AsyncSession, signal_ids: list[UUID]) -> ItemsData[SignalOwnerOut]:
+    """담당자가 있는 기사의 담당자"""
+    deals = await repository.list_deals_of_signals(session, signal_ids)
+    return ItemsData(
+        items=[
+            SignalOwnerOut(signal_id=deal.signal_id, owner=UserRefOut(user_id=deal.owner_id, name=deal.owner.name))
+            for deal in deals
+        ]
     )
 
 
