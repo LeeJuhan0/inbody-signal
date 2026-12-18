@@ -41,6 +41,7 @@ from app.signals.models import Signal, SignalAnalysis, SignalEval
 async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> ClaimOut:
     """기사를 로그인 사용자의 담당으로 지정"""
     signal = await signals_repository.get_signal_for_update(session, signal_id)
+
     if signal.deal is not None:
         raise SignalAlreadyClaimedError(signal.deal.owner_id, signal.deal.owner.name)
 
@@ -118,27 +119,36 @@ async def get_profile(session: AsyncSession, user_id: UUID, page: int, size: int
 async def update_deal(session: AsyncSession, user_id: UUID, deal_id: UUID, request: DealUpdateRequest) -> DealOut:
     """담당자 본인이 보낸 키만 고치기"""
     deal = await repository.get_deal_for_update(session, deal_id)
+
     if deal.owner_id != user_id:
         raise ForbiddenError()
+
     if request.version != deal.version:
         raise VersionConflictError(deal.version)
+
     deal.version += 1
 
     if request.stage is not None and request.stage != deal.stage:
         if deal.stage == DealStage.CLOSED:
             raise ClosedDealStageError()
+
         deal.stage = request.stage
         deal.stage_changed_at = clock.now_utc()
         repository.save_stage_history(session, deal, user_id)
+
     if "target_product" in request.model_fields_set:
         deal.target_product = request.target_product or None
+
     if request.meeting is not None:
         deal.meeting_at = request.meeting.at
+
         if not request.meeting.scheduled:
             _set_contact(deal, None)
+
     if "contact" in request.model_fields_set:
         if request.contact is not None and deal.meeting_at is None:
             raise ContactRequiresMeetingError()
+
         _set_contact(deal, request.contact)
     await session.flush()
     return await get_deal(session, user_id, deal_id)
@@ -147,15 +157,20 @@ async def update_deal(session: AsyncSession, user_id: UUID, deal_id: UUID, reque
 async def record_result(session: AsyncSession, user_id: UUID, deal_id: UUID, request: ResultRequest) -> ResultRecordedOut:
     """결과를 기록해 종결하고 평가 데이터로 환류"""
     deal = await repository.get_deal_for_update(session, deal_id)
+
     if deal.owner_id != user_id:
         raise ForbiddenError()
+
     if request.version != deal.version:
         raise VersionConflictError(deal.version)
+
     deal.version += 1
+
     if request.purchase_route == PurchaseRoute.BID and request.bid_notice_no is None:
         raise BidNoticeNoRequiredError()
 
     now = clock.now_utc()
+
     if deal.stage != DealStage.CLOSED:
         deal.stage = DealStage.CLOSED
         deal.stage_changed_at = now
@@ -185,12 +200,15 @@ async def record_result(session: AsyncSession, user_id: UUID, deal_id: UUID, req
 async def _sync_signal_eval(session: AsyncSession, signal_id: UUID, request: ResultRequest) -> tuple[bool, EvalLabel | None]:
     """구매 여부에 맞춰 평가 행을 넣거나 고치거나 지우기"""
     signal_eval = await signals_repository.get_signal_eval(session, signal_id)
+
     if signal_eval is not None and signal_eval.label_source != LabelSource.DEAL_RESULT:
         return False, signal_eval.label
+
     if request.org_purchased != OrgPurchased.YES:
         if signal_eval is not None:
             await signals_repository.delete_signal_eval(session, signal_eval)
         return False, None
+
     if signal_eval is not None:
         signal_eval.purchase_route = request.purchase_route
         signal_eval.bid_notice_no = request.bid_notice_no
@@ -261,6 +279,7 @@ def _result_out(result: DealResult | None, is_private_visible: bool) -> DealResu
     """종결 결과, 계약 금액은 권한 있는 사람만"""
     if result is None:
         return None
+
     return DealResultOut(
         inbody_won=result.inbody_won,
         org_purchased=result.org_purchased,

@@ -56,33 +56,44 @@ class Signal(Base):
         """담당자가 정한 단계를 먼저 본 피드 판정"""
         if self.override is None:
             return self.judge_tier(today, now_window_months)
+
         if self.override.tier == Tier.LOWERED:
             return TierJudgment(Tier.LOWERED, LoweredReason.HELD, f"담당자 보류: {self.override.set_by.name}")
+
         return TierJudgment(self.override.tier, None, f"담당자가 올림: {self.override.set_by.name}")
 
     def judge_tier(self, today: date, now_window_months: int) -> TierJudgment:
         """오늘 기준 단계와 사유 문구 판정"""
         topic_type = self.analysis.topic_type if self.analysis else None
         open_date = self.analysis.expected_open_date if self.analysis else None
+
         if topic_type == TopicType.OTHER and self.restore is None:
             return TierJudgment(Tier.LOWERED, LoweredReason.IRRELEVANT, "무관: 주제 유형이 기타")
+
         if self.procurement is not None and self.procurement.status == ProcurementStatus.ALREADY_ORDERED:
             notice_date = self.procurement.first_notice_date
             reason = f"이미 발주됨: 공고 {notice_date}" if notice_date else "이미 발주됨"
             return TierJudgment(Tier.LOWERED, LoweredReason.ALREADY_ORDERED, reason)
+
         if topic_type == TopicType.OPERATING:
             return TierJudgment(Tier.LOWERED, LoweredReason.POST_OPENING, "사후 기사: 운영/이용")
+
         if self.deal is not None:
             return TierJudgment(Tier.WATCH, None, f"담당자 지정됨: {self.deal.owner.name}")
+
         if topic_type == TopicType.OPENING:
             return TierJudgment(Tier.WATCH, None, "개소 직후: 개소 알림 기사")
+
         if open_date is None:
             return TierJudgment(Tier.WATCH, None, "기사에 시기 없음")
+
         if open_date < today:
             return TierJudgment(Tier.WATCH, None, f"개소일 지남: 예상 개소일 {open_date}")
+
         if open_date <= utils.add_months(today, now_window_months):
             days_left = (open_date - today).days
             return TierJudgment(Tier.NOW, None, f"개소 예정 {open_date}({days_left}일 남음), 담당자 없음")
+
         return TierJudgment(Tier.WATCH, None, f"개소 예정까지 {now_window_months}개월 넘게 남음")
 
 

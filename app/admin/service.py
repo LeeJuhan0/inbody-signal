@@ -93,14 +93,18 @@ async def update_inquiry(
 ) -> InquiryDetailOut:
     """문의의 처리 상태와 내부 메모 고치기"""
     inquiry = await inquiries_repository.get_inquiry_for_update(session, inquiry_id)
+
     if request.version != inquiry.version:
         raise VersionConflictError(inquiry.version)
+
     inquiry.version += 1
+
     if request.status is not None and request.status != inquiry.status:
         is_answered = request.status == InquiryStatus.ANSWERED
         inquiry.status = request.status
         inquiry.answered_at = clock.now_utc() if is_answered else None
         inquiry.answered_by_id = admin_id if is_answered else None
+
     if "admin_note" in request.model_fields_set:
         inquiry.admin_note = request.admin_note or None
     await session.flush()
@@ -179,6 +183,7 @@ def _first_judgment(signal: Signal, created_day: date) -> tuple[Tier, LoweredRea
     """올라온 당시에 가까운 판정, 맡은 건은 지정 직전 값"""
     if signal.deal is not None and signal.deal.claimed_tier is not None:
         return signal.deal.claimed_tier, signal.deal.claimed_lowered_reason
+
     judgment = signal.judge_tier(created_day, get_settings().now_window_months)
     return judgment.tier, judgment.lowered_reason
 
@@ -187,8 +192,10 @@ def resolve_period(first_day: date | None, last_day: date | None) -> tuple[date,
     """빈 쪽을 기본 90일로 채우고 순서 확인"""
     last = last_day or clock.today_kst()
     first = first_day or last - timedelta(days=_DEFAULT_PERIOD_DAYS - 1)
+
     if first > last:
         raise InvalidPeriodError()
+
     return first, last
 
 

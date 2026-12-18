@@ -24,8 +24,10 @@ class HealthOut(CamelModel):
 def _trace_id_of(request: Request) -> str:
     """요청 헤더 traceId 검증 없으면 생성"""
     received = request.headers.get(_TRACE_HEADER, "")
+
     if _TRACE_ID_PATTERN.fullmatch(received):
         return received
+
     return ids.new_id().hex
 
 

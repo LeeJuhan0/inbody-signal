@@ -21,8 +21,10 @@ async def find_password_identity(session: AsyncSession, login_id: str) -> UserId
 async def get_user(session: AsyncSession, user_id: UUID) -> User:
     """사용자 한 명, 없으면 예외"""
     user = await session.get(User, user_id)
+
     if user is None:
         raise UserNotFoundError()
+
     return user
 
 

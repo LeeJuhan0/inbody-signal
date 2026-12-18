@@ -192,9 +192,11 @@ def _watch_points(card: SignalCardOut, judgment: TierJudgment, cases: list[Signa
         if getattr(card.chunks, field) is None
     ]
     nearest_outcome = utils.case_outcome(cases[0].label, cases[0].neg_reason) if cases else None
+
     if nearest_outcome in (CaseOutcome.POST_OPENING, CaseOutcome.NO_NOTICE, CaseOutcome.ITEM_MISMATCH):
         message = f"가장 비슷한 사례 \"{cases[0].article_title}\"의 결과는 {utils.OUTCOME_LABELS[nearest_outcome]}입니다."
         points.append(WatchPointOut(type=WatchPointType.NEGATIVE_NEIGHBOR, slot=None, message=message))
+
     if judgment.lowered_reason == LoweredReason.IRRELEVANT:
         points.append(WatchPointOut(type=WatchPointType.IRRELEVANT, slot=None, message="주제 유형이 기타입니다."))
     return points
@@ -207,6 +209,7 @@ async def get_case(session: AsyncSession, case_id: UUID) -> CaseOut:
     slot_texts = {chunk.slot: chunk.text for chunk in await repository.list_eval_chunks(session, signal_eval.id)}
     days = utils.lead_days(signal_eval.published_at, signal_eval.notice_date)
     result = None
+
     if signal_eval.bid_notice_no is not None:
         result = CaseResultOut(
             notice_no=signal_eval.bid_notice_no,
@@ -250,8 +253,10 @@ async def list_comments(session: AsyncSession, user_id: UUID, signal_id: UUID, p
 async def create_comment(session: AsyncSession, user_id: UUID, signal_id: UUID, request: CommentRequest) -> CommentOut:
     """로그인 사용자의 댓글 등록"""
     signal = await repository.get_signal(session, signal_id)
+
     if await repository.count_comments_since(session, user_id, _a_minute_ago()) >= _COMMENTS_PER_MINUTE:
         raise RateLimitedError()
+
     author = await auth_repository.get_user(session, user_id)
     comment = await repository.save_comment(session, signal.id, author.id, request.content)
     return _comment_out(comment, author.name, user_id)
@@ -260,6 +265,7 @@ async def create_comment(session: AsyncSession, user_id: UUID, signal_id: UUID, 
 async def delete_comment(session: AsyncSession, user_id: UUID, comment_id: UUID) -> None:
     """본인 댓글 삭제"""
     comment = await repository.get_comment(session, comment_id)
+
     if comment.author_id != user_id:
         raise ForbiddenError()
 
@@ -273,6 +279,7 @@ async def restore_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) 
     today = clock.today_kst()
     now_window_months = get_settings().now_window_months
     signal = await repository.get_signal_for_update(session, signal_id)
+
     if signal.override is None and signal.judge_tier(today, now_window_months).lowered_reason != LoweredReason.IRRELEVANT:
         raise SignalNotRestorableError()
 
@@ -302,6 +309,7 @@ async def _override_tier(session: AsyncSession, user_id: UUID, signal_id: UUID, 
     today = clock.today_kst()
     now_window_months = get_settings().now_window_months
     signal = await repository.get_signal_for_update(session, signal_id)
+
     if signal.judge_feed_tier(today, now_window_months).tier == tier:
         raise SignalAlreadyInTierError()
 
@@ -317,6 +325,7 @@ async def update_department(
 ) -> DepartmentUpdateOut:
     """담당자가 확인한 부서를 기관과 시설 유형에 저장"""
     signal = await repository.get_signal_for_update(session, signal_id)
+
     if signal.analysis is None or signal.analysis.organization_id is None:
         raise OrganizationNotIdentifiedError()
 
@@ -334,6 +343,7 @@ async def merge_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID, r
         for locked_id in sorted({signal_id, request.target_signal_id})
     }
     signal, target = locked[signal_id], locked[request.target_signal_id]
+
     if signal.cluster_id == target.cluster_id:
         raise SignalAlreadyClusteredError()
 
@@ -346,6 +356,7 @@ async def merge_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID, r
 async def split_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID) -> ClusterOut:
     """기사 한 건을 묶음에서 빼 혼자인 묶음으로"""
     signal = await repository.lock_signal(session, signal_id)
+
     if len(await repository.list_cluster_members(session, [signal.cluster_id])) < 2:
         raise SignalNotClusteredError()
 
@@ -413,6 +424,7 @@ def _chunks_out(signal_id: UUID, chunk_texts: dict[tuple[UUID | None, str], str]
 def _procurement_out(signal: Signal, notices: dict[str, BidNotice]) -> ProcurementOut:
     """조달 대조 요약, 없으면 미확인"""
     procurement = signal.procurement
+
     if procurement is None:
         return ProcurementOut(
             status=ProcurementStatus.NOT_FOUND,
@@ -421,6 +433,7 @@ def _procurement_out(signal: Signal, notices: dict[str, BidNotice]) -> Procureme
             notice_url=None,
             org_notice_count=0,
         )
+
     notice = notices.get(procurement.first_bid_notice_no or "")
     return ProcurementOut(
         status=procurement.status,
@@ -444,15 +457,19 @@ def _department_out(
     organization_id = analysis.organization_id if analysis else None
     facility_type = analysis.facility_type if analysis else None
     typed = organizations_utils.pick_department(departments, organization_id, facility_type, DepartmentSource.USER_INPUT)
+
     if typed is not None:
         return DepartmentOut(
             name=typed.dept_name, source="userInput", evidence=None, phone=typed.dept_phone, source_url=None
         )
+
     if analysis is not None and analysis.dept_name:
         return DepartmentOut(
             name=analysis.dept_name, source="article", evidence=analysis.dept_evidence, phone=None, source_url=None
         )
+
     past = organizations_utils.pick_department(departments, organization_id, facility_type, DepartmentSource.PAST_NOTICE)
+
     if past is not None:
         notice = notices.get(past.source_bid_notice_no or "")
         return DepartmentOut(
@@ -462,14 +479,17 @@ def _department_out(
             phone=past.dept_phone,
             source_url=notice.notice_url if notice else None,
         )
+
     return DepartmentOut(name=None, source="unknown", evidence=None, phone=None, source_url=None)
 
 
 def _price_range_out(signal: Signal, price_ranges: dict[str, tuple[int, int, int]]) -> PriceRangeOut | None:
     """기사의 시설 유형에 해당하는 금액 범위"""
     facility_type = signal.analysis.facility_type if signal.analysis else None
+
     if facility_type not in price_ranges:
         return None
+
     low, high, count = price_ranges[facility_type]
     return PriceRangeOut(min_krw=low, max_krw=high, case_count=count)
 
@@ -493,21 +513,30 @@ async def submit_signal(session: AsyncSession, user_id: UUID | None, request: Si
     """기사 접수, 기사 id 와 발행일을 아는지 여부"""
     values = await _article_values(request)
     known = await repository.get_signal_by_url(session, request.url)
+
     if known is not None and not _is_reanalyzable(known):
         raise SignalDuplicateError(known.id)
+
     published_at = values["published_at"]
     values["published_at"] = published_at or clock.today_kst()
+
     if user_id and await repository.count_submissions_since(session, user_id, _a_minute_ago()) >= _SUBMISSIONS_PER_MINUTE:
         raise RateLimitedError()
+
     if known is None:
         signal_id = await repository.insert_signal(session, values | {"article_url": request.url, "submitted_by_id": user_id})
+
         if signal_id is None:
             signal = await repository.get_signal_by_url(session, request.url)
             raise SignalDuplicateError(signal.id) if signal else ArticleFetchFailedError()
+
         return signal_id, published_at is not None
+
     signal = await repository.lock_signal(session, known.id)
+
     if not _is_reanalyzable(signal):
         raise SignalDuplicateError(signal.id)
+
     for name, value in values.items():
         setattr(signal, name, value)
     signal.analysis_status = AnalysisStatus.ANALYZING
@@ -562,8 +591,10 @@ async def extract(title: str, body: str, published_at: date | None) -> tuple[dic
     text = utils.extraction_input(title, body, published_at)
     raw = await bedrock.extract_json(utils.EXTRACTION_SYSTEM, text, utils.EXTRACTION_SCHEMA)
     values, chunks, extracted_date = await asyncio.to_thread(utils.clean_extraction, raw, body)
+
     if "summary" not in chunks:
         raise ValueError("요약이 없는 추출 결과")
+
     return values, chunks, await bedrock.embed(list(chunks.values())), extracted_date
 
 
@@ -577,6 +608,7 @@ async def save_analysis(
 ) -> None:
     """분석 값, 청크, 참고 사례를 저장하고 분석 완료 처리"""
     signal = await repository.lock_signal(session, signal_id)
+
     if published_at is not None and published_at <= clock.today_kst():
         signal.published_at = published_at
     org_name = values["org_name"]
@@ -592,6 +624,7 @@ async def save_analysis(
         session, signal_id, signal.published_at - window, signal.published_at + window
     )
     duplicate_id = await asyncio.to_thread(utils.nearest_duplicate, vectors, nearby)
+
     if duplicate_id is not None:
         signal.cluster_id = (await repository.get_signal(session, duplicate_id)).cluster_id
         await repository.save_cluster_edit(session, signal_id, None, ClusterAction.AUTO)
@@ -607,6 +640,7 @@ async def _article_values(request: SignalSubmitRequest) -> dict[str, Any]:
     """직접 입력이 없으면 주소에서 수집한 기사 값"""
     if request.title is not None and request.body is not None:
         return {"title": request.title, "body": request.body, "publisher": None, "published_at": None}
+
     try:
         fetched = await article_client.fetch(request.url)
     except article_client.ArticleFetchError as error:
@@ -637,8 +671,10 @@ async def run_similarity_evaluation(session: AsyncSession) -> dict[str, float | 
         scores[case_id, other_id] = scores.get((case_id, other_id), 0.0) + utils.SIMILAR_CASE_WEIGHT * similarity
     with_chunks = {case_id for case_id, _ in scores}
     labels = {case_id: label for case_id, label in labels.items() if case_id in with_chunks}
+
     if len(labels) < _MIN_EVALUATION_CASES:
         return None
+
     result = await asyncio.to_thread(utils.evaluate_similarity, labels, scores, _EVALUATION_RUN_COUNT)
     await repository.save_sim_eval(
         session, result | {"evaluated_at": clock.now_utc(), "embedding_model": bedrock.EMBEDDING_MODEL}

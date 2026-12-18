@@ -37,8 +37,10 @@ async def extract_json(system: str, text: str, schema: dict[str, Any]) -> dict[s
         messages=[{"role": "user", "content": text}],
         output_config={"format": {"type": "json_schema", "schema": schema}},
     )
+
     if message.stop_reason != "end_turn":
         raise RuntimeError(f"추출이 끝나지 않음: {message.stop_reason}")
+
     return json.loads(next(block.text for block in message.content if block.type == "text"))
 
 

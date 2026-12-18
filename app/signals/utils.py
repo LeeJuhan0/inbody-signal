@@ -60,8 +60,10 @@ def case_outcome(label: EvalLabel, neg_reason: NegReason | None) -> CaseOutcome:
     """라벨과 음성 사유로 정한 사례의 결과"""
     if label == EvalLabel.POSITIVE:
         return CaseOutcome.ORDERED
+
     if label == EvalLabel.IRRELEVANT:
         return CaseOutcome.IRRELEVANT
+
     return _NEGATIVE_OUTCOMES.get(neg_reason, CaseOutcome.NO_NOTICE) if neg_reason else CaseOutcome.NO_NOTICE
 
 
@@ -79,6 +81,7 @@ def find_highlights(body: str | None, slot_texts: dict[str, str]) -> list[tuple[
     """본문에서 칸별 문장이 놓인 위치, 요약 제외"""
     if not body:
         return []
+
     found = [(slot, body.find(text), text) for slot, text in slot_texts.items() if slot != "summary" and text]
     return sorted(((slot, start, start + len(text)) for slot, start, text in found if start >= 0), key=lambda h: h[1:])
 
@@ -300,12 +303,15 @@ def _verbatim(sentence: object, body: str) -> str | None:
     """공백과 따옴표 모양만 다른 본문 속 문장 그대로"""
     if not isinstance(sentence, str) or not sentence.strip():
         return None
+
     positions = [index for index, char in enumerate(body) if not char.isspace()]
     compact_body = "".join(body[index] for index in positions).translate(_PLAIN_QUOTES)
     compact_sentence = _SPACES.sub("", sentence).translate(_PLAIN_QUOTES)
     found = compact_body.find(compact_sentence)
+
     if found < 0:
         return None
+
     return body[positions[found] : positions[found + len(compact_sentence) - 1] + 1]
 
 
@@ -393,8 +399,10 @@ def _predict(
 ) -> EvalLabel:
     """가장 비슷한 3건의 유사도 가중 투표"""
     nearest = sorted(train, key=lambda other: -scores.get((case_id, other), 0.0))[:_NEIGHBOR_COUNT]
+
     if scores.get((case_id, nearest[0]), 0.0) < threshold:
         return EvalLabel.IRRELEVANT
+
     votes: Counter[EvalLabel] = Counter()
     for other in nearest:
         if labels[other] != EvalLabel.IRRELEVANT or threshold == 0.0:

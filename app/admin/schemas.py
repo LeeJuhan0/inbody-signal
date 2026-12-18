@@ -51,6 +51,7 @@ class InquiryUpdateRequest(CamelModel):
         """바꿀 키가 하나는 있는지 확인"""
         if self.status is None and "admin_note" not in self.model_fields_set:
             raise ValueError("바꿀 값이 없습니다")
+
         return self
 
 

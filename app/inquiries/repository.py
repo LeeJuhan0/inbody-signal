@@ -24,6 +24,7 @@ def _with_filters[T: tuple](
     """처리 상태와 문의 종류 조건 붙이기"""
     if inquiry_status is not None:
         statement = statement.where(Inquiry.status == inquiry_status)
+
     if inquiry_type is not None:
         statement = statement.where(Inquiry.type == inquiry_type)
     return statement
@@ -52,16 +53,20 @@ async def count_inquiries(session: AsyncSession, inquiry_status: InquiryStatus |
 async def get_inquiry_for_update(session: AsyncSession, inquiry_id: UUID) -> Inquiry:
     """문의 잠금 조회, 없으면 예외"""
     inquiry = (await session.scalars(select(Inquiry).where(Inquiry.id == inquiry_id).with_for_update())).one_or_none()
+
     if inquiry is None:
         raise InquiryNotFoundError()
+
     return inquiry
 
 
 async def get_inquiry(session: AsyncSession, inquiry_id: UUID) -> Inquiry:
     """문의 한 건, 없으면 예외"""
     inquiry = await session.get(Inquiry, inquiry_id)
+
     if inquiry is None:
         raise InquiryNotFoundError()
+
     return inquiry
 
 

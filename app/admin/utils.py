@@ -43,6 +43,7 @@ def _errors_of(fact: EvalFact) -> list[RuleError]:
     """기사 한 건이 걸린 오판 유형들"""
     errors = []
     status_name = _STATUS_NAMES.get(fact.procurement_status, "대조 안 함") if fact.procurement_status else "대조 안 함"
+
     if fact.label == EvalLabel.POSITIVE and fact.is_lowered:
         lowered_reason = fact.predicted_lowered_reason
         errors.append(
@@ -54,6 +55,7 @@ def _errors_of(fact: EvalFact) -> list[RuleError]:
                 _MISSED_REASONS[lowered_reason] if lowered_reason else "규칙이 내려 보냈다. 실제로는 발주가 확인된 기사다.",
             )
         )
+
     if fact.should_be_lowered and fact.predicted_tier in _TIER_NAMES:
         reason = (
             "무관한 기사인데 주제 유형이 기타로 분류되지 않았다."
@@ -65,6 +67,7 @@ def _errors_of(fact: EvalFact) -> list[RuleError]:
                 RuleErrorType.WRONGLY_KEPT, fact, "내려감", f"내려가지 않음: {_TIER_NAMES[fact.predicted_tier]}", reason
             )
         )
+
     if fact.label == EvalLabel.POSITIVE and fact.procurement_status not in _FOUND_STATUSES:
         errors.append(
             RuleError(
@@ -75,6 +78,7 @@ def _errors_of(fact: EvalFact) -> list[RuleError]:
                 "양성인데 같은 시설의 공고를 찾지 못했다.",
             )
         )
+
     if fact.is_post_opening and fact.procurement_status != ProcurementStatus.ALREADY_ORDERED:
         errors.append(
             RuleError(
