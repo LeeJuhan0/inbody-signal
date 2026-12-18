@@ -1,6 +1,6 @@
 from collections import Counter, defaultdict
-from datetime import date, timedelta
-from statistics import median
+from datetime import date, datetime, timedelta
+from statistics import fmean, median
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,30 +40,35 @@ from app.admin.schemas import (
     TopicLabelCountsOut,
 )
 from app.auth import repository as auth_repository
+from app.bids import repository as bids_repository
 from app.bids.enums import ProcurementStatus
 from app.core import clock
 from app.core.config import get_settings
 from app.core.schemas import ListData
 from app.deals import repository as deals_repository
 from app.deals.enums import DealStage
-from app.deals.models import Deal
+from app.deals.models import Deal, DealResult
 from app.inquiries import repository as inquiries_repository
 from app.inquiries.enums import InquiryStatus, InquiryType
 from app.inquiries.models import Inquiry
 from app.feed import repository as feed_repository
 from app.feed import utils as feed_utils
 from app.feed.enums import EvalLabel, LabelSource, LoweredReason, Tier, TopicType
-from app.feed.models import Signal, TierFacts
+from app.feed.models import Signal, SignalAnalysis, TierFacts
+
+type DealFact = tuple[Deal, str, Signal, SignalAnalysis | None, date | None, DealResult | None]
 
 
 async def list_inquiries(
     session: AsyncSession, inquiry_status: InquiryStatus | None, inquiry_type: InquiryType | None, page: int, size: int
 ) -> ListData[InquiryListItemOut]:
     """문의함 한 페이지"""
-    rows = await inquiries_repository.list_inquiries(session, inquiry_status, inquiry_type, (page - 1) * size, size)
+    inquiries = await inquiries_repository.list_inquiries(session, inquiry_status, inquiry_type, (page - 1) * size, size)
     total_items = await inquiries_repository.count_inquiries(session, inquiry_status, inquiry_type)
+    authors = await auth_repository.list_users(session, [inquiry.author_id for inquiry in inquiries])
+    names = {author.id: author.name for author in authors}
     return ListData.of(
-        [InquiryListItemOut.of(inquiry, author_name) for inquiry, author_name in rows], page, size, total_items
+        [InquiryListItemOut.of(inquiry, names[inquiry.author_id]) for inquiry in inquiries], page, size, total_items
     )
 
 
@@ -123,21 +128,21 @@ async def aggregate_stats(session: AsyncSession, days: int) -> int:
         day = clock.kst_date(signal.created_at)
         signal_counts[day]["collected_count"] += 1
         signal_counts[day][_TIER_COLUMNS[_first_judgment(signal, deals.get(signal.id), facts[signal.id], day)]] += 1
-    for restored_at in await repository.list_restore_times(session, start, end):
-        signal_counts[clock.kst_date(restored_at)]["restored_count"] += 1
-    for asked_at in await repository.list_inquiry_times(session, start, end):
-        signal_counts[clock.kst_date(asked_at)]["inquiry_count"] += 1
+    for restore in await repository.list_restores(session, start, end):
+        signal_counts[clock.kst_date(restore.created_at)]["restored_count"] += 1
+    for inquiry in await repository.list_inquiries_created(session, start, end):
+        signal_counts[clock.kst_date(inquiry.created_at)]["inquiry_count"] += 1
 
     user_counts: dict[tuple[date, UUID], Counter[str]] = defaultdict(Counter)
-    for owner_id, claimed_at in await repository.list_claims(session, start, end):
-        user_counts[clock.kst_date(claimed_at), owner_id]["claimed_count"] += 1
-    for user_id, changed_at in await repository.list_stage_changes(session, start, end):
-        user_counts[clock.kst_date(changed_at), user_id]["stage_change_count"] += 1
-    for owner_id, closed_at, is_won, amount in await repository.list_closings(session, start, end):
-        counts = user_counts[clock.kst_date(closed_at), owner_id]
+    for claimed in await repository.list_deals_claimed(session, start, end):
+        user_counts[clock.kst_date(claimed.created_at), claimed.owner_id]["claimed_count"] += 1
+    for change in await repository.list_stage_changes(session, start, end):
+        user_counts[clock.kst_date(change.entered_at), change.changed_by_id]["stage_change_count"] += 1
+    for closed in await repository.list_deals_closed(session, start, end):
+        counts = user_counts[clock.kst_date(closed.result.created_at), closed.owner_id]
         counts["closed_count"] += 1
-        counts["won_count"] += int(is_won)
-        counts["contract_amount_krw"] += (amount or 0) if is_won else 0
+        counts["won_count"] += int(closed.result.inbody_won)
+        counts["contract_amount_krw"] += (closed.result.contract_amount_krw or 0) if closed.result.inbody_won else 0
 
     all_days = [first_day + timedelta(days=offset) for offset in range(days)]
     await repository.replace_stats(
@@ -175,16 +180,63 @@ def resolve_period(first_day: date | None, last_day: date | None) -> tuple[date,
 async def get_overview(session: AsyncSession, first_day: date | None, last_day: date | None) -> OverviewOut:
     """기간의 일별 통계를 더한 대시보드 머리 숫자"""
     first, last = resolve_period(first_day, last_day)
-    signal_sums = await repository.sum_signal_stats(session, first, last)
-    user_sums = await repository.sum_user_stats(session, first, last)
+    signal_sums = _signal_sums(await repository.list_signal_stats(session, first, last))
+    user_sums = _user_sums(await repository.list_user_stats(session, first, last))
     return OverviewOut.of(
         first,
         last,
-        await repository.get_stats_updated_at(session),
+        await _stats_updated_at(session),
         signal_sums,
         user_sums,
         await repository.count_open_inquiries(session),
     )
+
+
+def _signal_sums(stats: list[DailySignalStat]) -> tuple[int, int, int, int]:
+    """올라온 기사 수와 지금 연락, 지켜보기, 내려간 것 합"""
+    return (
+        sum(stat.collected_count for stat in stats),
+        sum(stat.now_count for stat in stats),
+        sum(stat.watch_count for stat in stats),
+        sum(stat.lowered_irrelevant_count + stat.lowered_ordered_count + stat.lowered_post_count for stat in stats),
+    )
+
+
+def _user_sums(stats: list[DailyUserStat]) -> tuple[int, int, int, int]:
+    """담당 지정, 종결, 수주 건수와 계약 금액 합"""
+    return (
+        sum(stat.claimed_count for stat in stats),
+        sum(stat.closed_count for stat in stats),
+        sum(stat.won_count for stat in stats),
+        sum(stat.contract_amount_krw for stat in stats),
+    )
+
+
+async def _stats_updated_at(session: AsyncSession) -> datetime | None:
+    """일별 통계를 마지막으로 집계한 시각"""
+    latest = await repository.find_latest_signal_stat(session)
+    return latest.updated_at if latest else None
+
+
+async def _deal_facts(session: AsyncSession, deals: list[Deal]) -> list[DealFact]:
+    """영업 건마다 담당자, 기사, 공고일, 결과 묶기"""
+    signal_ids = [deal.signal_id for deal in deals]
+    owners = await auth_repository.list_users(session, [deal.owner_id for deal in deals])
+    names = {owner.id: owner.name for owner in owners}
+    signals = {signal.id: signal for signal in await feed_repository.list_signals(session, signal_ids)}
+    procurements = await bids_repository.list_procurements(session, signal_ids)
+    notice_dates = {procurement.signal_id: procurement.first_notice_date for procurement in procurements}
+    return [
+        (
+            deal,
+            names[deal.owner_id],
+            signals[deal.signal_id],
+            signals[deal.signal_id].analysis,
+            notice_dates.get(deal.signal_id),
+            deal.result,
+        )
+        for deal in deals
+    ]
 
 
 async def list_reps(session: AsyncSession, first_day: date | None, last_day: date | None) -> RepsOut:
@@ -192,9 +244,11 @@ async def list_reps(session: AsyncSession, first_day: date | None, last_day: dat
     first, last = resolve_period(first_day, last_day)
     stale_days = get_settings().stale_days
     stale_before = clock.now_utc() - timedelta(days=stale_days)
-    sums = await repository.sum_user_stats_by_user(session, first, last)
-    by_owner: dict[UUID, list[repository.DealFact]] = defaultdict(list)
-    for fact in await repository.list_deal_facts(session):
+    stats_by_user: dict[UUID, list[DailyUserStat]] = defaultdict(list)
+    for stat in await repository.list_user_stats(session, first, last):
+        stats_by_user[stat.user_id].append(stat)
+    by_owner: dict[UUID, list[DealFact]] = defaultdict(list)
+    for fact in await _deal_facts(session, await repository.list_all_deals(session)):
         by_owner[fact[0].owner_id].append(fact)
 
     rows = []
@@ -205,7 +259,7 @@ async def list_reps(session: AsyncSession, first_day: date | None, last_day: dat
             RepRowOut.of(
                 owner_id,
                 facts[0][1],
-                sums.get(owner_id, (0, 0, 0, 0)),
+                _user_sums(stats_by_user[owner_id]),
                 len(open_deals),
                 _median(
                     [(clock.kst_date(deal.created_at) - clock.kst_date(signal.created_at)).days for deal, _, signal, *_ in in_period]
@@ -222,7 +276,7 @@ async def list_reps(session: AsyncSession, first_day: date | None, last_day: dat
             )
         )
     rows.sort(key=lambda row: (-row.claimed_count, row.user_id))
-    return RepsOut.of(first, last, await repository.get_stats_updated_at(session), stale_days, rows)
+    return RepsOut.of(first, last, await _stats_updated_at(session), stale_days, rows)
 
 
 def _median(values: list[int]) -> float | None:
@@ -230,7 +284,7 @@ def _median(values: list[int]) -> float | None:
     return float(median(values)) if values else None
 
 
-def _lead_days(facts: list[repository.DealFact]) -> list[int]:
+def _lead_days(facts: list[DealFact]) -> list[int]:
     """공고가 확인된 건의 공고일 빼기 담당 지정일"""
     return [
         (notice_date - clock.kst_date(deal.created_at)).days
@@ -242,11 +296,11 @@ def _lead_days(facts: list[repository.DealFact]) -> list[int]:
 async def list_rep_deals(session: AsyncSession, user_id: UUID, page: int, size: int) -> RepDealsOut:
     """한 담당자의 영업 건과 단계별 진입일 한 페이지"""
     user = await auth_repository.get_user(session, user_id)
-    facts = await repository.list_owner_deal_facts(session, user.id, (page - 1) * size, size)
+    facts = await _deal_facts(session, await repository.list_owner_deals(session, user.id, (page - 1) * size, size))
     total_items = await repository.count_owner_deals(session, user.id)
     stage_dates: dict[UUID, dict[str, date]] = defaultdict(dict)
-    for deal_id, stage, entered_at in await repository.list_stage_entries(session, [fact[0].id for fact in facts]):
-        stage_dates[deal_id].setdefault(stage.value, clock.kst_date(entered_at))
+    for entry in await repository.list_stage_entries(session, [fact[0].id for fact in facts]):
+        stage_dates[entry.deal_id].setdefault(entry.stage.value, clock.kst_date(entry.entered_at))
     return RepDealsOut.of(
         user,
         [
@@ -270,12 +324,12 @@ async def list_rep_deals(session: AsyncSession, user_id: UUID, page: int, size: 
 async def get_impact(session: AsyncSession, first_day: date | None, last_day: date | None) -> ImpactOut:
     """공고보다 앞선 정도, 절약 시간 추정, 기록된 계약 금액"""
     first, last = resolve_period(first_day, last_day)
-    facts = await repository.list_deal_facts(session)
+    facts = await _deal_facts(session, await repository.list_all_deals(session))
     lead_days = _lead_days([fact for fact in facts if first <= clock.kst_date(fact[0].created_at) <= last])
     before_notice = sum(days > 0 for days in lead_days)
-    lowered_count = (await repository.sum_signal_stats(session, first, last))[3]
+    lowered_count = _signal_sums(await repository.list_signal_stats(session, first, last))[3]
     minutes_per_article = get_settings().minutes_per_article
-    won_count, amount = (await repository.sum_user_stats(session, first, last))[2:]
+    won_count, amount = _user_sums(await repository.list_user_stats(session, first, last))[2:]
 
     by_facility: dict[str | None, list[int]] = defaultdict(list)
     by_month: dict[str, list[int]] = defaultdict(list)
@@ -287,7 +341,7 @@ async def get_impact(session: AsyncSession, first_day: date | None, last_day: da
     return ImpactOut.of(
         first,
         last,
-        await repository.get_stats_updated_at(session),
+        await _stats_updated_at(session),
         LeadTimeOut.of(
             _median(lead_days),
             RatioOut.of(
@@ -357,12 +411,9 @@ async def get_evaluation(session: AsyncSession, first_day: date | None, last_day
     positives = [fact for fact in facts if fact.label == EvalLabel.POSITIVE]
     post_openings = [fact for fact in facts if fact.is_post_opening]
     found = (ProcurementStatus.ALREADY_ORDERED, ProcurementStatus.NOTICE_POSTED)
-    restore_times = await repository.list_restore_times(
-        session, clock.kst_day_start(first), clock.kst_day_start(last + timedelta(days=1))
-    )
-    cluster_edits = await repository.count_cluster_edits(
-        session, clock.kst_day_start(first), clock.kst_day_start(last + timedelta(days=1))
-    )
+    start, end = clock.kst_day_start(first), clock.kst_day_start(last + timedelta(days=1))
+    restores = await repository.list_restores(session, start, end)
+    cluster_edits = Counter(edit.action for edit in await repository.list_cluster_edits(session, start, end))
     labels = Counter(row.label for row in rows)
     reasons = Counter(row.neg_reason for row in rows)
     topic_labels = Counter((row.topic_type, row.label) for row in rows)
@@ -384,7 +435,7 @@ async def get_evaluation(session: AsyncSession, first_day: date | None, last_day
                     len(post_openings),
                 ),
             ),
-            len(restore_times),
+            len(restores),
             [TopicLabelCountsOut.of(topic_type, topic_labels) for topic_type in TopicType],
         ),
         SimilarityOut.of(
@@ -420,18 +471,19 @@ async def list_rule_errors(
 
 async def get_ingest(session: AsyncSession) -> IngestOut:
     """실패 기사와 최근 적재량, 걸린 시간"""
-    count, average = await repository.get_ingest_stats(session, clock.now_utc() - timedelta(hours=_INGEST_WINDOW_HOURS))
+    since = clock.now_utc() - timedelta(hours=_INGEST_WINDOW_HOURS)
+    latencies = [ingest.latency_ms for ingest in await repository.list_ingests_since(session, since)]
+    count = len(latencies)
+    timed = [latency for latency in latencies if latency is not None]
+    failed = await repository.list_failed_signals(session, _INGEST_FAILURE_LIMIT)
+    ingests = {ingest.signal_id: ingest for ingest in await repository.list_ingests(session, [signal.id for signal in failed])}
+    recent = await repository.list_recent_ingests(session, _INGEST_RECENT_LIMIT)
+    signals = {signal.id: signal for signal in await feed_repository.list_signals(session, [ingest.signal_id for ingest in recent])}
     return IngestOut.of(
         _INGEST_WINDOW_HOURS,
         count,
         round(count / (_INGEST_WINDOW_HOURS * 2), 2),
-        round(average) if average is not None else None,
-        [
-            IngestFailureOut.of(signal, ingest)
-            for signal, ingest in await repository.list_failed_ingests(session, _INGEST_FAILURE_LIMIT)
-        ],
-        [
-            IngestRecentOut.of(signal, ingest)
-            for signal, ingest in await repository.list_recent_ingests(session, _INGEST_RECENT_LIMIT)
-        ],
+        round(fmean(timed)) if timed else None,
+        [IngestFailureOut.of(signal, ingests.get(signal.id)) for signal in failed],
+        [IngestRecentOut.of(signals[ingest.signal_id], ingest) for ingest in recent],
     )

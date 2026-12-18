@@ -18,10 +18,14 @@ async def ensure_signal(session: AsyncSession, signal_id: UUID) -> None:
     return None
 
 
-async def count_comments(session: AsyncSession, signal_ids: list[UUID]) -> dict[UUID, int]:
-    """기사별 댓글 수"""
-    statement = select(Comment.signal_id, func.count()).where(Comment.signal_id.in_(signal_ids)).group_by(Comment.signal_id)
-    return {signal_id: count for signal_id, count in await session.execute(statement)}
+async def count_comments(session: AsyncSession, signal_id: UUID) -> int:
+    """기사 한 건의 댓글 수"""
+    return await session.scalar(select(func.count()).select_from(Comment).where(Comment.signal_id == signal_id)) or 0
+
+
+async def list_comments_of_signals(session: AsyncSession, signal_ids: list[UUID]) -> list[Comment]:
+    """기사들에 달린 댓글 전부"""
+    return list(await session.scalars(select(Comment).where(Comment.signal_id.in_(signal_ids))))
 
 
 async def list_comments(session: AsyncSession, signal_id: UUID, offset: int, limit: int) -> list[Comment]:

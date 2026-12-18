@@ -40,4 +40,4 @@ async def save_user_department(
 
 async def get_or_create_organization(session: AsyncSession, name: str) -> UUID:
     """표기가 같은 기관을 찾고 없으면 만들기"""
-    return await repository.get_or_create_organization(session, name)
+    return (await repository.get_or_create_organization(session, name)).id

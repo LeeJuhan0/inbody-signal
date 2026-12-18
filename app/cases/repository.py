@@ -3,29 +3,29 @@ from uuid import UUID
 
 from sqlalchemy import column, table, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
-from app.bids.models import BidNotice
 from app.cases import utils
 from app.cases.exceptions import CaseNotFoundError
 from app.cases.models import SignalSimilarCase
 from app.cases.models import SignalChunk, SignalEval, SimEval
 
 
-async def get_case(session: AsyncSession, case_id: UUID) -> tuple[SignalEval, str | None, str | None, BidNotice | None]:
-    """평가 사례와 원 기사 본문, 언론사, 공고 조회"""
-    signals = table("signals", column("id"), column("body"), column("publisher"))
-    statement = (
-        select(SignalEval, signals.c.body, signals.c.publisher, BidNotice)
-        .outerjoin(signals, signals.c.id == SignalEval.signal_id)
-        .outerjoin(BidNotice, BidNotice.bid_notice_no == SignalEval.bid_notice_no)
-        .where(SignalEval.id == case_id)
-    )
-    row = (await session.execute(statement)).one_or_none()
+async def get_case(session: AsyncSession, case_id: UUID) -> SignalEval:
+    """평가 사례 한 건, 없으면 예외"""
+    signal_eval = await session.get(SignalEval, case_id)
 
-    if row is None:
+    if signal_eval is None:
         raise CaseNotFoundError()
 
-    return row[0], row[1], row[2], row[3]
+    return signal_eval
+
+
+async def find_case_article(session: AsyncSession, signal_id: UUID | None) -> tuple[str | None, str | None]:
+    """사례의 원 기사 본문과 언론사, 없으면 둘 다 None"""
+    signals = table("signals", column("id"), column("body"), column("publisher"))
+    row = (await session.execute(select(signals.c.body, signals.c.publisher).where(signals.c.id == signal_id))).one_or_none()
+    return (row[0], row[1]) if row else (None, None)
 
 
 async def list_eval_chunks(session: AsyncSession, signal_eval_id: UUID) -> list[SignalChunk]:
@@ -59,9 +59,9 @@ async def delete_signal_eval(session: AsyncSession, signal_eval: SignalEval) -> 
     return None
 
 
-async def list_eval_urls(session: AsyncSession) -> set[str]:
-    """평가 데이터에 이미 있는 기사 주소"""
-    return set(await session.scalars(select(SignalEval.article_url)))
+async def list_evals_by_urls(session: AsyncSession, urls: list[str]) -> list[SignalEval]:
+    """주어진 주소로 이미 있는 평가 데이터 행"""
+    return list(await session.scalars(select(SignalEval).where(SignalEval.article_url.in_(urls))))
 
 
 async def save_imported_eval(
@@ -83,27 +83,24 @@ def _chunk_of_eval() -> Any:
     return or_(SignalChunk.signal_eval_id == SignalEval.id, SignalChunk.signal_id == SignalEval.signal_id)
 
 
-async def list_eval_embeddings(session: AsyncSession, excluded_url: str) -> dict[UUID, list[list[float]]]:
-    """평가 데이터의 사례별 청크 임베딩, 같은 기사는 제외"""
+async def list_embedded_eval_chunks(session: AsyncSession, excluded_url: str) -> list[SignalChunk]:
+    """평가 데이터에 딸린 임베딩 있는 청크, 같은 기사는 제외"""
     statement = (
-        select(SignalEval.id, SignalChunk.embedding)
-        .join(SignalChunk, _chunk_of_eval())
+        select(SignalChunk)
+        .join(SignalEval, _chunk_of_eval())
         .where(
             SignalChunk.embedding.is_not(None),
             SignalChunk.slot.in_(utils.CHUNK_SLOTS),
             SignalEval.article_url != excluded_url,
         )
     )
-    embeddings: dict[UUID, list[list[float]]] = {}
-    for signal_eval_id, embedding in await session.execute(statement):
-        embeddings.setdefault(signal_eval_id, []).append(list(embedding))
-    return embeddings
+    return list(await session.scalars(statement))
 
 
-async def list_eval_labels(session: AsyncSession) -> list[tuple[UUID, Any]]:
-    """평가 데이터의 id 와 라벨을 발행일 주소 순으로"""
-    statement = select(SignalEval.id, SignalEval.label).order_by(SignalEval.published_at, SignalEval.article_url)
-    return [(case_id, label) for case_id, label in await session.execute(statement)]
+async def list_evals(session: AsyncSession) -> list[SignalEval]:
+    """평가 데이터 전부를 본문 빼고 발행일 주소 순으로"""
+    statement = select(SignalEval).options(defer(SignalEval.body))
+    return list(await session.scalars(statement.order_by(SignalEval.published_at, SignalEval.article_url)))
 
 
 async def list_eval_slot_similarities(session: AsyncSession) -> list[tuple[UUID, UUID, float]]:
@@ -136,27 +133,23 @@ async def list_chunks(session: AsyncSession, signal_ids: list[UUID]) -> list[Sig
     return list(await session.scalars(statement))
 
 
-async def list_price_ranges(session: AsyncSession, facility_types: list[str]) -> dict[str, tuple[int, int, int]]:
-    """시설 유형별 과거 공고 예산 최소 최대 건수"""
-    statement = (
-        select(SignalEval.facility_type, func.min(BidNotice.budget_krw), func.max(BidNotice.budget_krw), func.count())
-        .join(BidNotice, BidNotice.bid_notice_no == SignalEval.bid_notice_no)
-        .where(SignalEval.facility_type.in_(facility_types), BidNotice.budget_krw.is_not(None))
-        .group_by(SignalEval.facility_type)
+async def list_noticed_evals(session: AsyncSession, facility_types: list[str]) -> list[SignalEval]:
+    """시설 유형이 맞고 공고가 연결된 평가 데이터 행"""
+    statement = select(SignalEval).where(
+        SignalEval.facility_type.in_(facility_types), SignalEval.bid_notice_no.is_not(None)
     )
-    return {facility_type: (low, high, count) for facility_type, low, high, count in await session.execute(statement)}
+    return list(await session.scalars(statement))
 
 
-async def list_similar_cases(session: AsyncSession, signal_id: UUID) -> list[tuple[SignalEval, BidNotice | None]]:
-    """기사에 구해 둔 참고 사례와 공고를 순위대로"""
+async def list_similar_cases(session: AsyncSession, signal_id: UUID) -> list[SignalEval]:
+    """기사에 구해 둔 참고 사례를 순위대로"""
     statement = (
-        select(SignalEval, BidNotice)
+        select(SignalEval)
         .join(SignalSimilarCase, SignalSimilarCase.signal_eval_id == SignalEval.id)
-        .outerjoin(BidNotice, BidNotice.bid_notice_no == SignalEval.bid_notice_no)
         .where(SignalSimilarCase.signal_id == signal_id)
         .order_by(SignalSimilarCase.rank)
     )
-    return [(signal_eval, notice) for signal_eval, notice in await session.execute(statement)]
+    return list(await session.scalars(statement))
 
 
 async def replace_signal_chunks(session: AsyncSession, signal_id: UUID, chunks: list[tuple[str, str, list[float]]]) -> None:
