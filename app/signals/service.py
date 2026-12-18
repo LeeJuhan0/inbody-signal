@@ -238,7 +238,6 @@ async def get_case(session: AsyncSession, case_id: UUID) -> CaseOut:
     )
 
 
-
 async def list_comments(session: AsyncSession, user_id: UUID, signal_id: UUID, page: int, size: int) -> ListData[CommentOut]:
     """기사의 댓글 한 페이지"""
     signal = await repository.get_signal(session, signal_id)
@@ -273,7 +272,6 @@ async def delete_comment(session: AsyncSession, user_id: UUID, comment_id: UUID)
     return None
 
 
-
 async def restore_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> RestoreOut:
     """무관이나 담당자가 정한 단계를 되돌려 다시 판정"""
     today = clock.today_kst()
@@ -291,7 +289,6 @@ async def restore_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) 
     return RestoreOut(
         signal_id=signal.id, tier=judgment.tier, tier_reason=judgment.reason, lowered_reason=judgment.lowered_reason
     )
-
 
 
 async def hold_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) -> RestoreOut:
