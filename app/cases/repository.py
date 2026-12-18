@@ -157,3 +157,24 @@ async def list_similar_cases(session: AsyncSession, signal_id: UUID) -> list[tup
         .order_by(SignalSimilarCase.rank)
     )
     return [(signal_eval, notice) for signal_eval, notice in await session.execute(statement)]
+
+
+async def replace_signal_chunks(session: AsyncSession, signal_id: UUID, chunks: list[tuple[str, str, list[float]]]) -> None:
+    """기사의 청크와 임베딩을 지우고 새로 저장"""
+    await session.execute(delete(SignalChunk).where(SignalChunk.signal_id == signal_id))
+    session.add_all(
+        SignalChunk(signal_id=signal_id, slot=slot, text=text, embedding=embedding) for slot, text, embedding in chunks
+    )
+    await session.flush()
+    return None
+
+
+async def replace_similar_cases(session: AsyncSession, signal_id: UUID, case_ids: list[UUID]) -> None:
+    """기사의 참고 사례를 순위대로 다시 저장"""
+    await session.execute(delete(SignalSimilarCase).where(SignalSimilarCase.signal_id == signal_id))
+    session.add_all(
+        SignalSimilarCase(signal_id=signal_id, rank=rank, signal_eval_id=case_id)
+        for rank, case_id in enumerate(case_ids, start=1)
+    )
+    await session.flush()
+    return None
