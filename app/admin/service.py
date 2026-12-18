@@ -46,7 +46,6 @@ from app.admin.schemas import (
 from app.auth import repository as auth_repository
 from app.core import clock
 from app.core.config import get_settings
-from app.core.exceptions import VersionConflictError
 from app.bids.enums import ProcurementStatus
 from app.core.schemas import ListData, PageOut, UserRefOut
 from app.deals.enums import DealStage
@@ -94,19 +93,14 @@ async def update_inquiry(
     """문의의 처리 상태와 내부 메모 고치기"""
     inquiry = await inquiries_repository.get_inquiry_for_update(session, inquiry_id)
 
-    if request.version != inquiry.version:
-        raise VersionConflictError(inquiry.version)
-
-    inquiry.version += 1
+    inquiry.start_edit(request.version)
 
     if request.status is not None and request.status != inquiry.status:
-        is_answered = request.status == InquiryStatus.ANSWERED
-        inquiry.status = request.status
-        inquiry.answered_at = clock.now_utc() if is_answered else None
-        inquiry.answered_by_id = admin_id if is_answered else None
+        inquiry.change_status(request.status, admin_id, clock.now_utc())
 
     if "admin_note" in request.model_fields_set:
-        inquiry.admin_note = request.admin_note or None
+        inquiry.set_admin_note(request.admin_note)
+
     await session.flush()
     return await _inquiry_out(session, inquiry)
 

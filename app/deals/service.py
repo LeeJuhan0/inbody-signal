@@ -6,21 +6,17 @@ from app.auth import repository as auth_repository
 from app.auth.models import User
 from app.core import clock
 from app.core.config import get_settings
-from app.core.exceptions import ForbiddenError, VersionConflictError
 from app.core.schemas import ListData, PageOut, UserRefOut
 from app.deals import repository, utils
 from app.deals.enums import DealStage, OrgPurchased, PurchaseRoute
 from app.deals.exceptions import (
     BidNoticeNoRequiredError,
-    ClosedDealStageError,
-    ContactRequiresMeetingError,
     SignalAlreadyClaimedError,
 )
 from app.deals.models import Deal, DealResult
 from app.deals.schemas import (
     ClaimOut,
     ContactOut,
-    ContactRequest,
     DealOut,
     DealResultOut,
     DealSignalOut,
@@ -48,7 +44,7 @@ async def claim_signal(session: AsyncSession, user_id: UUID, signal_id: UUID) ->
     owner = await auth_repository.get_user(session, user_id)
     today = clock.today_kst()
     before = signal.judge_tier(today, get_settings().now_window_months)
-    signal.deal = await repository.save_deal(session, signal.id, owner, clock.now_utc(), before.tier, before.lowered_reason)
+    signal.attach_deal(await repository.save_deal(session, signal.id, owner, clock.now_utc(), before.tier, before.lowered_reason))
     judgment = signal.judge_tier(today, get_settings().now_window_months)
     return ClaimOut(
         deal_id=signal.deal.id,
@@ -119,37 +115,23 @@ async def get_profile(session: AsyncSession, user_id: UUID, page: int, size: int
 async def update_deal(session: AsyncSession, user_id: UUID, deal_id: UUID, request: DealUpdateRequest) -> DealOut:
     """담당자 본인이 보낸 키만 고치기"""
     deal = await repository.get_deal_for_update(session, deal_id)
+    deal.start_edit(user_id, request.version)
 
-    if deal.owner_id != user_id:
-        raise ForbiddenError()
-
-    if request.version != deal.version:
-        raise VersionConflictError(deal.version)
-
-    deal.version += 1
-
-    if request.stage is not None and request.stage != deal.stage:
-        if deal.stage == DealStage.CLOSED:
-            raise ClosedDealStageError()
-
-        deal.stage = request.stage
-        deal.stage_changed_at = clock.now_utc()
+    if request.stage is not None and deal.change_stage(request.stage, clock.now_utc()):
         repository.save_stage_history(session, deal, user_id)
 
     if "target_product" in request.model_fields_set:
-        deal.target_product = request.target_product or None
+        deal.set_target_product(request.target_product)
 
     if request.meeting is not None:
-        deal.meeting_at = request.meeting.at
-
-        if not request.meeting.scheduled:
-            _set_contact(deal, None)
+        deal.set_meeting(request.meeting.at, request.meeting.scheduled)
 
     if "contact" in request.model_fields_set:
-        if request.contact is not None and deal.meeting_at is None:
-            raise ContactRequiresMeetingError()
+        if request.contact is None:
+            deal.clear_contact()
+        else:
+            deal.set_contact(request.contact.name, request.contact.email, request.contact.phone)
 
-        _set_contact(deal, request.contact)
     await session.flush()
     return await get_deal(session, user_id, deal_id)
 
@@ -157,24 +139,16 @@ async def update_deal(session: AsyncSession, user_id: UUID, deal_id: UUID, reque
 async def record_result(session: AsyncSession, user_id: UUID, deal_id: UUID, request: ResultRequest) -> ResultRecordedOut:
     """결과를 기록해 종결하고 평가 데이터로 환류"""
     deal = await repository.get_deal_for_update(session, deal_id)
-
-    if deal.owner_id != user_id:
-        raise ForbiddenError()
-
-    if request.version != deal.version:
-        raise VersionConflictError(deal.version)
-
-    deal.version += 1
+    deal.start_edit(user_id, request.version)
 
     if request.purchase_route == PurchaseRoute.BID and request.bid_notice_no is None:
         raise BidNoticeNoRequiredError()
 
     now = clock.now_utc()
 
-    if deal.stage != DealStage.CLOSED:
-        deal.stage = DealStage.CLOSED
-        deal.stage_changed_at = now
+    if deal.change_stage(DealStage.CLOSED, now):
         repository.save_stage_history(session, deal, user_id)
+
     result = await repository.save_result(
         session,
         deal.id,
@@ -210,8 +184,7 @@ async def _sync_signal_eval(session: AsyncSession, signal_id: UUID, request: Res
         return False, None
 
     if signal_eval is not None:
-        signal_eval.purchase_route = request.purchase_route
-        signal_eval.bid_notice_no = request.bid_notice_no
+        signal_eval.update_purchase(request.purchase_route, request.bid_notice_no)
         return False, signal_eval.label
 
     signal = await signals_repository.get_signal_for_update(session, signal_id)
@@ -240,13 +213,6 @@ def _positive_eval(signal: Signal, request: ResultRequest) -> SignalEval:
         purchase_route=request.purchase_route,
         label_source=LabelSource.DEAL_RESULT,
     )
-
-
-def _set_contact(deal: Deal, contact: ContactRequest | None) -> None:
-    """연락처 세 칸을 채우거나 지우기"""
-    deal.contact_name = contact.name or None if contact else None
-    deal.contact_email = contact.email if contact else None
-    deal.contact_phone = contact.phone if contact else None
 
 
 def _deal_out(deal: Deal, signal: Signal, analysis: SignalAnalysis | None, viewer: User) -> DealOut:
