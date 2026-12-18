@@ -34,9 +34,7 @@ async def save_user_department(
             organization_id=organization_id, facility_type=facility_type, source=DepartmentSource.USER_INPUT
         )
         session.add(department)
-    department.dept_name = name
-    department.dept_phone = phone
-    department.updated_by_id = user_id
+    department.fill(name, phone, user_id)
     await session.flush()
     return department
 

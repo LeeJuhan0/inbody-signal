@@ -357,7 +357,7 @@ async def split_cluster(session: AsyncSession, user_id: UUID, signal_id: UUID) -
     if len(await repository.list_cluster_members(session, [signal.cluster_id])) < 2:
         raise SignalNotClusteredError()
 
-    signal.cluster_id = ids.new_id()
+    signal.join_cluster(ids.new_id())
     await repository.save_cluster_edit(session, signal.id, user_id, ClusterAction.SPLIT)
     return ClusterOut(signal_id=signal.id, duplicates=[])
 
@@ -534,10 +534,7 @@ async def submit_signal(session: AsyncSession, user_id: UUID | None, request: Si
     if not _is_reanalyzable(signal):
         raise SignalDuplicateError(signal.id)
 
-    for name, value in values.items():
-        setattr(signal, name, value)
-    signal.analysis_status = AnalysisStatus.ANALYZING
-    signal.updated_at = clock.now_utc()
+    signal.resubmit(values, clock.now_utc())
     return signal.id, published_at is not None
 
 
@@ -606,8 +603,7 @@ async def save_analysis(
     """분석 값, 청크, 참고 사례를 저장하고 분석 완료 처리"""
     signal = await repository.lock_signal(session, signal_id)
 
-    if published_at is not None and published_at <= clock.today_kst():
-        signal.published_at = published_at
+    signal.correct_published_at(published_at, clock.today_kst())
     org_name = values["org_name"]
     organization_id = await organizations_repository.get_or_create_organization(session, org_name) if org_name else None
     rows = [(slot, chunk, vector) for (slot, chunk), vector in zip(chunks.items(), vectors, strict=True)]
@@ -623,14 +619,14 @@ async def save_analysis(
     duplicate_id = await asyncio.to_thread(utils.nearest_duplicate, vectors, nearby)
 
     if duplicate_id is not None:
-        signal.cluster_id = (await repository.get_signal(session, duplicate_id)).cluster_id
+        signal.join_cluster((await repository.get_signal(session, duplicate_id)).cluster_id)
         await repository.save_cluster_edit(session, signal_id, None, ClusterAction.AUTO)
-    signal.analysis_status = AnalysisStatus.DONE
+    signal.finish_analysis()
 
 
 async def fail_analysis(session: AsyncSession, signal_id: UUID) -> None:
     """기사의 분석 상태를 실패로 기록"""
-    (await repository.lock_signal(session, signal_id)).analysis_status = AnalysisStatus.FAILED
+    (await repository.lock_signal(session, signal_id)).fail_analysis()
 
 
 async def _article_values(request: SignalSubmitRequest) -> dict[str, Any]:

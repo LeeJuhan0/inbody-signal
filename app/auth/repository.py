@@ -61,8 +61,7 @@ async def find_refresh_token_for_update(session: AsyncSession, token_hash: str) 
 
 async def replace_refresh_token(session: AsyncSession, old: RefreshToken, new_id: UUID, revoked_at: datetime) -> None:
     """쓴 Refresh 토큰 폐기와 교체 기록"""
-    old.revoked_at = revoked_at
-    old.replaced_by_id = new_id
+    old.revoke(revoked_at, new_id)
     await session.flush()
     return None
 
@@ -102,6 +101,6 @@ async def list_identities(session: AsyncSession, user_id: UUID) -> list[UserIden
 
 async def change_password_hash(session: AsyncSession, identity: UserIdentity, password_hash: str) -> None:
     """로그인 수단의 비밀번호 해시 교체"""
-    identity.password_hash = password_hash
+    identity.change_password_hash(password_hash)
     await session.flush()
     return None

@@ -267,6 +267,30 @@ def _test_names(module: _Module) -> list[str]:
     return found
 
 
+def _root_name(node: ast.expr) -> str:
+    """점으로 이어진 표현식의 맨 앞 이름"""
+    while isinstance(node, ast.Attribute | ast.Subscript):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else ""
+
+
+def _state_changes(module: _Module) -> list[str]:
+    """엔티티 메서드 밖에서 객체의 값을 바꾸는 대입"""
+    if not module.layer:
+        return []
+
+    found = []
+    for node in ast.walk(module.tree):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AugAssign | ast.AnnAssign) else []
+        for target in targets:
+            if isinstance(target, ast.Attribute) and not (module.layer == "models" and _root_name(target) == "self"):
+                found.append(f"{module.name}:{node.lineno} 상태 변경은 엔티티의 메서드에서만 한다")
+        is_setattr = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "setattr"
+        if is_setattr and not (module.layer == "models" and _root_name(node.args[0]) == "self"):
+            found.append(f"{module.name}:{node.lineno} setattr 는 엔티티의 메서드에서 self 에만 쓴다")
+    return found
+
+
 _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _layer_direction,
     _import_style,
@@ -276,6 +300,7 @@ _CODE_RULES: list[Callable[[_Module], list[str]]] = [
     _naming,
     _docstrings,
     _type_hints,
+    _state_changes,
 ]
 
 _BAD_SAMPLES = [
@@ -313,6 +338,10 @@ _BAD_SAMPLES = [
     (_docstrings, "app/signals/utils.py", 'def f() -> int:\n    """설명\n\n    Args: 없음\n    """\n    return 1\n'),
     (_type_hints, "app/signals/utils.py", "def f(x) -> int:\n    return 1\n"),
     (_type_hints, "app/signals/utils.py", "def f(x: int):\n    return 1\n"),
+    (_state_changes, "app/deals/service.py", "def f(deal: object) -> None:\n    deal.stage = 1\n"),
+    (_state_changes, "app/deals/repository.py", "def f(deal: object) -> None:\n    deal.version += 1\n"),
+    (_state_changes, "app/deals/service.py", "def f(deal: object) -> None:\n    setattr(deal, 'stage', 1)\n"),
+    (_state_changes, "app/deals/models.py", "class Deal(Base):\n    def f(self, other: object) -> None:\n        other.stage = 1\n"),
     (_test_names, "tests/app/signals/test_utils.py", "def test_tier_now() -> None:\n    pass\n"),
     (_test_names, "tests/nowhere/test_utils.py", "def test_단계_판정() -> None:\n    pass\n"),
 ]
