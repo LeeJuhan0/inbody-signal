@@ -56,11 +56,11 @@ aws sqs get-queue-attributes --queue-url <실패 보관 큐 주소> --attribute-
 
 ## 도메인과 인증서
 
-도메인의 A 레코드를 서버 IP 로 건 뒤 SSM 에 두 값을 넣고 다시 배포한다. 배포가 Let's Encrypt 인증서를 받고(약관 동의 포함), 30분마다 발급과 갱신을 확인한다. `kro.kr` 은 모든 사용자가 주 50장 발급 한도를 같이 써서 한도에 걸리면 자체 서명 인증서로 뜨다가 풀리는 대로 바뀐다. 그동안은 `https://<서버 IP>` 로 연다(허용 출처에 IP 를 함께 넣어 둔다).
+도메인의 A 레코드를 서버 IP 로 건 뒤 SSM 에 두 값을 넣고 다시 배포한다. 배포가 Let's Encrypt 인증서를 받고(약관 동의 포함), 30분마다 발급과 갱신을 확인한다. 무료 도메인은 같은 상위 도메인의 사용자가 주 50장 발급 한도를 같이 써서 한도에 걸리면 자체 서명 인증서로 뜨다가 풀리는 대로 바뀐다. 그동안은 `https://<서버 IP>` 로 연다(허용 출처에 IP 를 함께 넣어 둔다).
 
 ```bash
-aws ssm put-parameter --overwrite --type SecureString --name /inbody-signal/prod/DOMAINS --value "inbodysignal.kro.kr admin.inbodysignal.kro.kr"
-aws ssm put-parameter --overwrite --type SecureString --name /inbody-signal/prod/ALLOWED_ORIGINS --value "https://inbodysignal.kro.kr,https://admin.inbodysignal.kro.kr,https://<서버 IP>"
+aws ssm put-parameter --overwrite --type SecureString --name /inbody-signal/prod/DOMAINS --value "<도메인> admin.<도메인>"
+aws ssm put-parameter --overwrite --type SecureString --name /inbody-signal/prod/ALLOWED_ORIGINS --value "https://<도메인>,https://admin.<도메인>,https://<서버 IP>"
 ```
 
 `admin.` 으로 시작하는 주소의 첫 화면은 관리자 화면으로 보낸다. 관리자 권한은 로그인한 계정의 역할로만 정해진다.

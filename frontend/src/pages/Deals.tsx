@@ -44,7 +44,7 @@ function EditForm({ deal, onDone }: { deal: Deal; onDone: () => void }) {
       targetProduct: targetProduct.trim() || null,
       stage,
       meeting: { scheduled, at: scheduled && at ? new Date(at).toISOString() : null },
-      contact: { name: contact.name.trim() || null, email: contact.email.trim() || null, phone: contact.phone.trim() || null },
+      contact: contact.email.trim() || contact.phone.trim() ? { name: contact.name.trim() || null, email: contact.email.trim() || null, phone: contact.phone.trim() || null } : null,
     });
   };
 

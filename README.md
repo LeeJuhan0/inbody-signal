@@ -4,14 +4,39 @@
 
 기사를 수집해 나라장터 입찰공고와 대조하고, 지금 움직일 시점인지를 "지금 연락", "지켜보기", "보류" 세 단계로 나눈다. 단계는 발주 가능성이 아니라 시급함을 뜻하고 점수는 매기지 않는다. 대응 여부는 사람이 정한다.
 
+만든 범위는 기사를 자동으로 모으고, 정리하고 요약하고, 비슷한 과거 사례를 찾아 주는 데까지다. 발주 가능성은 예측하지 않는다.
+
+| 하는 일 | 내용 |
+|---|---|
+| 자동 수집 | 30분마다 뉴스 검색 API 로 기사를 찾고 새 주소만 분석한다. 담당자가 주소를 직접 넣을 수도 있다 |
+| 정리와 요약 | 기사 한 건을 사업비, 예산 단계, 수요, 시기, 요약으로 나누고 근거 문장을 본문에서 그대로 가져온다 |
+| 조달 대조 | 나라장터 입찰공고와 대조해 이미 발주된 건을 내린다 |
+| 유사 사례 | 실제 결과가 확인된 과거 기사 79건 중 비슷한 것을 공고 번호, 공고일, 배정 예산, 낙찰 결과와 함께 보여 준다 |
+| 영업 진행 | 담당 지정, 댓글, 단계별 진행, 결과 기록. 결과는 평가 자료로 돌아간다 |
+
 ## 구성
 
 ![시스템 아키텍처](docs/images/system-architecture.png)
 
 | 그림 | 내용 |
 |---|---|
-| [클라우드 아키텍처](docs/images/cloud-architecture.png) | VPC, 서브넷, 보안그룹, EC2 와 람다의 배치 |
-| [데이터 플로우](docs/images/data-flow.png) | 수집과 적재, 조달 대조와 피드, 영업 결과와 평가, 부하 테스트와 모니터링 |
+퍼블릭 서브넷의 nginx 서버가 화면과 프록시를 맡고, 웹서버와 DB 는 프라이빗 서브넷의 앱 서버에 있다. 기사 적재는 서버 밖에서 돈다.
+
+```
+EventBridge(30분) -> 수집 람다 -> SQS -> 적재 람다(Bedrock 추출, 임베딩) -> nginx -> 앱 서버가 저장
+```
+
+| 정한 것 | 이유 |
+|---|---|
+| 적재를 큐와 람다로 | 서버 한 대(메모리 1GB)가 API 와 DB 를 같이 돌린다. 기사가 몰려도 큐가 동시 2건으로 속도를 맞추고 실패한 기사를 다시 준다 |
+| 람다는 DB 에 직접 붙지 않음 | 저장은 nginx 를 거쳐 서버의 내부 API 가 한다. DB 포트를 어디에도 열지 않는다 |
+| 요청 제한은 nginx 에서만 | 서버 코드에는 두지 않는다 |
+
+| 더 볼 곳 | 내용 |
+|---|---|
+| [AWS 배포](infra/aws/README.md) | 리소스 목록, 만드는 순서, 배포, 적재가 도는지 보는 법 |
+| [부하 실험](infra/loadtest/README.md) | 비동기 처리 실험, 피드 조회 실험(기사 수에 따른 한계) |
+| [데이터 플로우](docs/images/data-flow.png) | 수집과 적재, 조달 대조와 피드, 영업 결과와 평가 |
 
 ## 폴더
 
@@ -19,9 +44,10 @@
 app/         서비스 코드 (FastAPI). 도메인별 패키지와 core, clients
 frontend/    화면 (Vite, React, TypeScript)
 alembic/     스키마 마이그레이션
+lambdas/     수집 람다와 적재 람다 (서버와 따로 배포)
 scripts/     명령줄 진입점 (cron 이 실행)
 tests/       테스트. tests/app 아래에 대상과 같은 경로
-infra/       배포와 운영 설정 (postgres, nginx, monitoring, loadtest)
+infra/       배포와 운영 설정 (aws, deploy, nginx, postgres, loadtest)
 research/    서비스 전 가설 확인용 데이터와 스크립트
 docs/        기획, 설계, 컨벤션 문서
 .github/     CI 와 PR 틀
@@ -64,7 +90,8 @@ npm run build    # 타입 검사 후 dist/ 에 빌드
 | `ALLOWED_ORIGINS` | 쿠키를 쓰는 API(재발급, 로그아웃)를 부를 수 있는 화면 주소. 쉼표로 구분 |
 | `TEST_DATABASE_URL` | 테스트용 데이터베이스 주소. 없으면 로컬 기본값을 쓴다 |
 | `DATA_GO_KR_KEY` | 공공데이터포털 인증키(Decoding). 입찰공고 수집(`scripts/collect_bids.py`)이 쓴다 |
-| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | NAVER API HUB 뉴스 검색 키. 뉴스 수집(`scripts/collect_news.py`)이 쓴다 |
+| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | NAVER API HUB 뉴스 검색 키. 수집 람다(`lambdas/collect.py`)와 `scripts/collect_news.py` 가 쓴다 |
+| `INTERNAL_TOKEN` | 람다가 내부 적재 API(`/api/internal`)를 부를 때 보내는 값. 비어 있으면 내부 API 는 모두 401 이다 |
 
 ## 문서
 
