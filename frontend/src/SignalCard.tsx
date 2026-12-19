@@ -211,7 +211,7 @@ export function SignalCard({
           </div>
           <div className="two">
             <section className="panel stack tight">
-              <p className="caption">조달 대조</p>
+              <p className="caption">발주 이력 확인</p>
               <strong>{PROCUREMENT[signal.procurement.status]}</strong>
               {signal.procurement.noticeTitle && (
                 <p style={{ fontSize: 13 }}>

@@ -75,7 +75,7 @@ export function Inquiry() {
           <h3>자주 묻는 질문</h3>
           <div className="stack tight" style={{ fontSize: 13 }}>
             <strong>단계는 어떻게 정해지나요</strong>
-            <p className="mid">조달 대조 결과와 개소 예정 시점으로 정합니다. 발주 가능성 점수가 아닙니다.</p>
+            <p className="mid">발주 이력 확인 결과와 개소 예정 시점으로 정합니다. 발주 가능성 점수가 아닙니다.</p>
           </div>
           <div className="stack tight" style={{ fontSize: 13 }}>
             <strong>기사가 보류로 분류됐는데 관련이 있어요</strong>
