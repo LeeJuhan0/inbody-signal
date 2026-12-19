@@ -73,7 +73,7 @@ def test_규칙이_틀린_기사는_유형_순서로_여덟_줄이다(
     assert items[0]["actual"] == "내려감: 무관"
     assert items[0]["reason"] == "주제 유형이 기타로 분류됐다. 실제로는 발주가 확인된 기사다."
     assert {item["actual"] for item in items[1:5]} == {"내려가지 않음: 지켜보기"}
-    assert all(item["expected"] == "조달 대조: 이미 발주됨" for item in items[5:])
+    assert all(item["expected"] == "발주 이력 확인: 이미 발주됨" for item in items[5:])
 
 
 def test_기간_밖의_평가_행은_세지_않고_표본이_적으면_알린다(

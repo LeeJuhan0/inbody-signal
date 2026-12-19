@@ -19,7 +19,7 @@ _STATUS_NAMES = {
 }
 _MISSED_REASONS = {
     LoweredReason.IRRELEVANT: "주제 유형이 기타로 분류됐다. 실제로는 발주가 확인된 기사다.",
-    LoweredReason.ALREADY_ORDERED: "조달 대조가 이미 발주됨으로 봤다. 실제로는 기사 뒤에 발주가 확인됐다.",
+    LoweredReason.ALREADY_ORDERED: "발주 이력 확인이 이미 발주됨으로 봤다. 실제로는 기사 뒤에 발주가 확인됐다.",
     LoweredReason.POST_OPENING: "개소 후 기사로 봤다. 실제로는 발주가 확인된 기사다.",
 }
 _ERROR_ORDER = list(RuleErrorType)
@@ -73,8 +73,8 @@ def _errors_of(fact: EvalFact) -> list[RuleError]:
             RuleError(
                 RuleErrorType.PROCUREMENT_MISS,
                 fact,
-                "조달 대조: 공고 게시됨 또는 이미 발주됨",
-                f"조달 대조: {status_name}",
+                "발주 이력 확인: 공고 게시됨 또는 이미 발주됨",
+                f"발주 이력 확인: {status_name}",
                 "양성인데 같은 시설의 공고를 찾지 못했다.",
             )
         )
@@ -84,8 +84,8 @@ def _errors_of(fact: EvalFact) -> list[RuleError]:
             RuleError(
                 RuleErrorType.PROCUREMENT_MISS,
                 fact,
-                "조달 대조: 이미 발주됨",
-                f"조달 대조: {status_name}",
+                "발주 이력 확인: 이미 발주됨",
+                f"발주 이력 확인: {status_name}",
                 "사후 기사인데 발행일 이전의 같은 시설 공고를 찾지 못했다.",
             )
         )
