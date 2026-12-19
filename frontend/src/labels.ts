@@ -57,7 +57,7 @@ export const CHUNK: Record<string, string> = { budgetAmount: "사업비", budget
 export const RULE_ERROR: Record<string, string> = {
   missedPreArticle: "놓친 사전 기사",
   wronglyKept: "잘못 남긴 기사",
-  procurementMiss: "조달 대조 누락",
+  procurementMiss: "발주 이력 확인 누락",
 };
 
 export function krw(amount: number | null | undefined): string {
